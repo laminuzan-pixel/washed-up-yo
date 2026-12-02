@@ -2,23 +2,26 @@
 // The counter app: keeps the tablet's copy in sync, says how that is going, and shows the screen the URL asks for.
 import { Suspense } from 'react';
 import { manilaDateTime } from '@/domain/time';
-import { CounterScreens } from './screens';
+import { BoardSkeleton } from './counter-board';
+import { CounterScreens, ScreenSkeleton } from './screens';
 import { TabletProvider, useTabletStatus } from './tablet-client';
 
 const DAY_MS = 86_400_000;
 const FEW_NUMBERS = 100;
 
-export function CounterApp() {
+export function CounterApp({ view }: { view?: string }) {
   return (
     <TabletProvider>
-      <Gate />
+      <Gate view={view} />
     </TabletProvider>
   );
 }
 
-function Gate() {
+function Gate({ view }: { view?: string }) {
   const { status, sync } = useTabletStatus();
-  if (!status) return null;
+  // Opening the tablet's copy takes a moment (longer on a cold start): show the screen's shape, not a blank page.
+  if (!status)
+    return <ScreenSkeleton view={view} />;
   // An update reached the tablet before the data shaped for it: the counter waits for one sync rather than misread its copy.
   const built = process.env.NEXT_PUBLIC_SCHEMA_HASH;
   if (status.ready && built && status.schemaHash !== built)
@@ -61,7 +64,7 @@ function Gate() {
     <div data-waiting={status.waiting} className="flex h-dvh flex-col print:block print:h-auto">
       <SyncBar />
       <div className="min-h-0 flex-1 overflow-y-auto [--counter-h:100%] print:overflow-visible">
-        <Suspense>
+        <Suspense fallback={<BoardSkeleton />}>
           <CounterScreens />
         </Suspense>
       </div>

@@ -15,12 +15,15 @@ import { listCategories, listExpenses } from '@/modules/expenses';
 import { listPeople } from '@/modules/identity';
 import { daysWaiting, getOrder, searchOrders, statusBoard, type OrderCard } from '@/modules/orders';
 import { methodLabel } from '@/modules/payments';
-import { CounterBoard, type BoardCard } from './counter-board';
+import Image from 'next/image';
+import logo from '@/ui/washed-up-logo.webp';
+import { Block, Loading } from '@/ui/skeleton';
+import { BoardSkeleton, CounterBoard, type BoardCard } from './counter-board';
 import { IntakeBar, label, primary, secondary, type AtCounter } from './new/intake-ui';
 import { NewOrderFlow } from './new/new-order-flow';
 import { atCounter } from './new/person';
 import { OrderSheet } from './order-sheet';
-import { PeoplePicker } from './people/people-picker';
+import { PeoplePicker, PeopleSkeleton } from './people/people-picker';
 import { PrintSlip } from './receipt/print-slip';
 import { ReceiptView } from './receipt/[id]/receipt-view';
 import { ReceiptSlip } from './receipt/receipt-slip';
@@ -77,7 +80,7 @@ function BoardScreen({ q, order }: { q: string; order: string }) {
     },
     [q, order],
   );
-  if (!r) return null;
+  if (!r) return <BoardSkeleton />;
   const { data, ctx } = r;
   const { board, found, open, addOn, categories, expenses, closedToday, person, today } = data;
   const me = actorRef(ctx.actor);
@@ -146,7 +149,7 @@ function NewOrderScreen() {
     const [services, addOn, recent, person] = await Promise.all([listServices(ctx.db, { activeOnly: true }), getAddOnSettings(ctx.db), recentCustomers(ctx.db), atCounter(ctx)]);
     return { services, addOn, recent, person, today: manilaDay(ctx.now) };
   }, []);
-  if (!r) return null;
+  if (!r) return <Opening title="New order" />;
   const { services, addOn, recent, person, today } = r.data;
   const after = addDays(today, 2);
   const days = [
@@ -162,7 +165,7 @@ function NewOrderScreen() {
 /** After a new order: the number on the printed bag tag, what to hand back, and the receipt printing from this same screen. */
 function SavedScreen({ id, print, change: reported }: { id: string; print: boolean; change: number }) {
   const r = useCounter(async (ctx) => ({ o: await getOrder(ctx.db, id), addOn: await getAddOnSettings(ctx.db), person: await atCounter(ctx) }), [id]);
-  if (!r) return null;
+  if (!r) return <Opening />;
   const { o, addOn, person } = r.data;
   if (!o) return <Missing person={person} />;
   const payment = o.payments.find((p) => !p.isRefund);
@@ -222,7 +225,7 @@ function SavedScreen({ id, print, change: reported }: { id: string; print: boole
 /** Reprints the claim slip and bag tag, by this tablet's printer settings. */
 function ReceiptScreen({ id, print }: { id: string; print: boolean }) {
   const r = useCounter(async (ctx) => ({ o: await getOrder(ctx.db, id), addOn: await getAddOnSettings(ctx.db), person: await atCounter(ctx) }), [id]);
-  if (!r) return null;
+  if (!r) return <Opening />;
   const { o, addOn, person } = r.data;
   if (!o) return <Missing person={person} />;
   return (
@@ -238,8 +241,32 @@ function PeopleScreen() {
     const deviceId = await t.deviceId();
     return deviceId ? listPeople(db, deviceId, new Date()) : null;
   }, []);
-  if (!people) return null;
+  if (!people) return <PeopleSkeleton />;
   return <PeoplePicker people={people} />;
+}
+
+/** What the screen for this URL looks like while it loads, for when the tablet's copy isn't open yet. */
+export function ScreenSkeleton({ view: v }: { view?: string }) {
+  if (v === 'people') return <PeopleSkeleton />;
+  if (v === 'new') return <Opening title="New order" />;
+  if (v === 'saved' || v === 'receipt') return <Opening />;
+  return <BoardSkeleton />;
+}
+
+/** The counter's bar over an empty screen: the order and receipt screens fill in from the tablet in a moment. */
+function Opening({ title }: { title?: string }) {
+  return (
+    <Loading label={title ?? 'the order'} className="flex min-h-[var(--counter-h,100dvh)] flex-col leading-[normal]">
+      <header className="no-print relative z-[2] flex flex-none items-center gap-x-3.5 border-b-2 border-navy bg-white px-4 py-1.5 shadow-[0_3px_0_var(--color-aqua)]">
+        <Image src={logo} alt="Washed Up Yo" preload sizes="84px" className="h-[52px] w-auto max-[479px]:h-11" />
+        {title && <h1 className="font-display text-[24px] font-semibold max-[479px]:hidden">{title}</h1>}
+        <Block className="ml-auto h-16 w-[150px]" />
+      </header>
+      <main className="grid flex-1 place-items-center p-4">
+        <p className="font-bold text-ink-muted motion-safe:animate-pulse">Opening…</p>
+      </main>
+    </Loading>
+  );
 }
 
 function Missing({ person }: { person: AtCounter }) {

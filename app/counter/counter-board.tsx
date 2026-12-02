@@ -8,6 +8,7 @@ import { peso } from '@/domain/money';
 import type { OrderCard } from '@/modules/orders';
 import { useCommand } from '@/ui/feedback';
 import { PayBadge } from '@/ui/pay-badge';
+import { Block, Bone, Loading, rows } from '@/ui/skeleton';
 import logo from '@/ui/washed-up-logo.webp';
 import { advanceAction, undoAction } from './actions';
 import { CloseCashDialog } from './close-cash-dialog';
@@ -28,6 +29,28 @@ const STAGES = [
   ['ready', 'Ready'],
 ] as const;
 type Stage = (typeof STAGES)[number][0];
+
+// Shared with BoardSkeleton, so the loading board is the board.
+const root = 'flex h-[var(--counter-h,100dvh)] flex-col overflow-hidden leading-[normal]';
+const bar = 'no-print relative z-[2] flex min-h-20 flex-none items-center gap-3.5 border-b-2 border-navy bg-white px-4 py-1.5 shadow-[0_3px_0_var(--color-aqua)] narrow:gap-2 narrow:px-3';
+const logoClass = 'h-[52px] w-auto max-w-none flex-none max-[479px]:h-11';
+const searchForm = 'max-w-[560px] min-w-0 flex-auto';
+const searchInput = `${input} block px-4 text-[19px] narrow:px-2.5 narrow:text-[16px]`;
+const body = 'flex min-h-0 flex-1 flex-col gap-2.5 px-4 pt-4 pb-3 narrow:p-3';
+const tabs = 'hidden flex-none grid-cols-3 gap-2 narrow:grid';
+const tab = `${ring} grid min-h-16 min-w-0 content-center justify-items-center rounded-2xl border-2 border-navy p-1 text-[14px] font-bold touch-manipulation`;
+const lanes = 'grid min-h-0 flex-1 grid-rows-[minmax(0,1fr)] gap-3 narrow:grid-cols-[minmax(0,1fr)]';
+const laneBox = 'flex min-h-0 min-w-0 flex-col overflow-hidden rounded-3xl bg-sunken';
+const laneHead = 'flex min-h-16 flex-none items-center gap-[9px] border-b-4 px-3.5 pt-2.5 pb-2';
+const laneDot = 'size-3.5 flex-none rounded-full border-2 border-navy';
+const laneTitle = 'min-w-0 font-display text-[24px] leading-7 font-semibold whitespace-nowrap';
+const laneCount = 'min-w-[34px] rounded-full bg-white px-2.5 py-0.5 text-center font-bold tabular-nums';
+const laneList = 'quiet-scroll grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)] content-start gap-3 overflow-y-auto px-3 pt-3 pb-4 [@media(hover:hover)_and_(pointer:fine)]:pr-px';
+const foot = 'grid flex-none grid-cols-[auto_auto_auto_minmax(0,1fr)] gap-3 border-t-2 border-navy bg-white px-4 pt-2.5 pb-[18px] narrow:grid-cols-3 narrow:gap-2 narrow:px-3 narrow:pt-2 narrow:pb-4';
+const footItem = `${barItem} bg-white shadow-sticker-sm hover:bg-soap-100`;
+const tile = 'flex min-w-0 flex-col rounded-2xl border-2 border-navy bg-white shadow-sticker-sm';
+const tileBody = 'grid min-h-[104px] w-full min-w-0 flex-1 grid-cols-[minmax(0,1fr)_auto] content-start items-baseline gap-x-2 gap-y-1 rounded-[14px] px-3 py-2.5 text-left';
+const tileStep = 'min-h-16 rounded-b-[14px] border-t-2 border-navy bg-soap text-[18px] font-bold text-white';
 
 const stageColor = {
   received: { dot: 'bg-glass', rule: 'border-glass' },
@@ -95,18 +118,18 @@ export function CounterBoard({
     <section
       key={single ? title : key}
       aria-label={title}
-      className={`flex min-h-0 min-w-0 flex-col overflow-hidden rounded-3xl bg-sunken ${extra?.away ? 'narrow:hidden' : ''}`}
+      className={`${laneBox} ${extra?.away ? 'narrow:hidden' : ''}`}
     >
-      <div className={`flex min-h-16 flex-none items-center gap-[9px] border-b-4 px-3.5 pt-2.5 pb-2 ${stageColor[key].rule}`}>
-        <span aria-hidden="true" className={`size-3.5 flex-none rounded-full border-2 border-navy ${stageColor[key].dot}`} />
-        <h2 className="min-w-0 font-display text-[24px] leading-7 font-semibold whitespace-nowrap">{title}</h2>
-        <span className="min-w-[34px] rounded-full bg-white px-2.5 py-0.5 text-center font-bold tabular-nums">{list.length}</span>
+      <div className={`${laneHead} ${stageColor[key].rule}`}>
+        <span aria-hidden="true" className={`${laneDot} ${stageColor[key].dot}`} />
+        <h2 className={laneTitle}>{title}</h2>
+        <span className={laneCount}>{list.length}</span>
         {extra?.owe && <span className="ml-auto min-w-0 text-right text-[14px] leading-[17px] font-bold text-warning">{extra.owe}</span>}
       </div>
       <div
         onScroll={showScrollbar}
         // With a mouse the reserved scrollbar is the right-hand padding, so cards stay centred.
-        className="quiet-scroll grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)] content-start gap-3 overflow-y-auto px-3 pt-3 pb-4 [@media(hover:hover)_and_(pointer:fine)]:pr-px"
+        className={laneList}
       >
         {list.map((c) => (
           <OrderTile key={c.id} card={c} settled={settled} />
@@ -118,17 +141,14 @@ export function CounterBoard({
 
   return (
     <>
-      <div data-board inert={!!sheet || !!dialog} className="flex h-[var(--counter-h,100dvh)] flex-col overflow-hidden leading-[normal]">
+      <div data-board inert={!!sheet || !!dialog} className={root}>
         {/* data-own-bar hides the counter layout's bar. */}
-        <header
-          data-own-bar
-          className="no-print relative z-[2] flex min-h-20 flex-none items-center gap-3.5 border-b-2 border-navy bg-white px-4 py-1.5 shadow-[0_3px_0_var(--color-aqua)] narrow:gap-2 narrow:px-3"
-        >
-          <Image src={logo} alt="Washed Up Yo" preload sizes="84px" className="h-[52px] w-auto max-w-none flex-none max-[479px]:h-11" />
+        <header data-own-bar className={bar}>
+          <Image src={logo} alt="Washed Up Yo" preload sizes="84px" className={logoClass} />
           <form
             action="/counter"
             role="search"
-            className="max-w-[560px] min-w-0 flex-auto"
+            className={searchForm}
             onSubmit={(e) => {
               e.preventDefault();
               search(searchBox.current?.value ?? '');
@@ -147,7 +167,7 @@ export function CounterBoard({
                 clearTimeout(typing.current);
                 typing.current = setTimeout(() => search(text), 250);
               }}
-              className={`${input} block px-4 text-[19px] narrow:px-2.5 narrow:text-[16px]`}
+              className={searchInput}
             />
           </form>
           {/* Owner pages still ask for the owner's own login; the counter PIN alone doesn't open them. */}
@@ -161,9 +181,9 @@ export function CounterBoard({
           </Link>
         </header>
 
-        <main className="flex min-h-0 flex-1 flex-col gap-2.5 px-4 pt-4 pb-3 narrow:p-3">
+        <main className={body}>
           {notFound && <Problem text="That order wasn’t found." />}
-          <div role="group" aria-label="Order status" className="hidden flex-none grid-cols-3 gap-2 narrow:grid">
+          <div role="group" aria-label="Order status" className={tabs}>
             {STAGES.map(([key, title]) => {
               const on = !single && stage === key;
               return (
@@ -176,7 +196,7 @@ export function CounterBoard({
                     setShowDone(false);
                     leaveSearch();
                   }}
-                  className={`${ring} grid min-h-16 min-w-0 content-center justify-items-center rounded-2xl border-2 border-navy p-1 text-[14px] font-bold touch-manipulation ${on ? choiceOn : 'bg-white'}`}
+                  className={`${tab} ${on ? choiceOn : 'bg-white'}`}
                 >
                   <b className="font-display text-[24px] leading-[26px]">{cards[key].length}</b>
                   <span>{title}</span>
@@ -187,7 +207,7 @@ export function CounterBoard({
           <div
             // A search still waiting to run would replace the order being opened.
             onClickCapture={() => clearTimeout(typing.current)}
-            className={`grid min-h-0 flex-1 grid-rows-[minmax(0,1fr)] gap-3 narrow:grid-cols-[minmax(0,1fr)] ${single ? 'grid-cols-[minmax(0,520px)] justify-center' : 'grid-cols-3'}`}
+            className={`${lanes} ${single ? 'grid-cols-[minmax(0,520px)] justify-center' : 'grid-cols-3'}`}
           >
             {results
               ? lane('collected', 'Results', results)
@@ -202,11 +222,11 @@ export function CounterBoard({
           </div>
         </main>
 
-        <footer className="grid flex-none grid-cols-[auto_auto_auto_minmax(0,1fr)] gap-3 border-t-2 border-navy bg-white px-4 pt-2.5 pb-[18px] narrow:grid-cols-3 narrow:gap-2 narrow:px-3 narrow:pt-2 narrow:pb-4">
-          <button type="button" onClick={() => setDialog('expense')} className={`${barItem} bg-white shadow-sticker-sm hover:bg-soap-100`}>
+        <footer className={foot}>
+          <button type="button" onClick={() => setDialog('expense')} className={footItem}>
             Expense
           </button>
-          <button type="button" disabled={closedToday} onClick={() => setDialog('cash')} className={`${barItem} bg-white shadow-sticker-sm hover:bg-soap-100`}>
+          <button type="button" disabled={closedToday} onClick={() => setDialog('cash')} className={footItem}>
             {closedToday ? 'Cash closed today' : 'Close cash'}
           </button>
           <button
@@ -241,11 +261,11 @@ function OrderTile({ card: c, settled }: { card: BoardCard; settled: boolean }) 
   const advance = useCommand(advanceAction, { onUndo: (d) => undo.run({ orderId: d.orderId, to: d.status }) });
   const from = c.status === 'received' || c.status === 'washing' ? c.status : null;
   return (
-    <article className="flex min-w-0 flex-col rounded-2xl border-2 border-navy bg-white shadow-sticker-sm">
+    <article className={tile}>
       <Link
         href={c.href}
         scroll={false}
-        className="grid min-h-[104px] w-full min-w-0 flex-1 grid-cols-[minmax(0,1fr)_auto] content-start items-baseline gap-x-2 gap-y-1 rounded-[14px] px-3 py-2.5 text-left touch-manipulation hover:bg-soap-100 focus-visible:shadow-[inset_0_0_0_4px_var(--color-soap)] focus-visible:outline-2 focus-visible:outline-transparent"
+        className={`${tileBody} touch-manipulation hover:bg-soap-100 focus-visible:shadow-[inset_0_0_0_4px_var(--color-soap)] focus-visible:outline-2 focus-visible:outline-transparent`}
       >
         <b className="text-[19px] leading-[23px] wrap-anywhere">{c.customerName}</b>
         <span className="font-code text-[13px] leading-[18px] font-semibold whitespace-nowrap text-ink-muted">{c.number}</span>
@@ -260,11 +280,84 @@ function OrderTile({ card: c, settled }: { card: BoardCard; settled: boolean }) 
           type="button"
           // `from` stops a stale screen moving an order two steps.
           {...whenSettled(settled && !advance.pending, () => advance.run({ orderId: c.id, from }))}
-          className="min-h-16 rounded-b-[14px] border-t-2 border-navy bg-soap text-[18px] font-bold text-white touch-manipulation focus-visible:shadow-[inset_0_0_0_4px_var(--color-navy)] focus-visible:outline-2 focus-visible:outline-transparent active:bg-soap-press"
+          className={`${tileStep} touch-manipulation focus-visible:shadow-[inset_0_0_0_4px_var(--color-navy)] focus-visible:outline-2 focus-visible:outline-transparent active:bg-soap-press`}
         >
           {from === 'received' ? 'Start washing' : 'Mark ready'}
         </button>
       )}
     </article>
+  );
+}
+
+/** The board while the tablet opens its copy: the real bar, lanes and tools, with the orders greyed. */
+export function BoardSkeleton() {
+  const lane = (key: Stage, title: string) => (
+    <section key={key} className={`${laneBox} ${key !== 'ready' ? 'narrow:hidden' : ''}`}>
+      <div className={`${laneHead} ${stageColor[key].rule}`}>
+        <span aria-hidden="true" className={`${laneDot} ${stageColor[key].dot}`} />
+        <h2 className={laneTitle}>{title}</h2>
+        <span className={laneCount}>
+          <Bone w={1} />
+        </span>
+      </div>
+      <div className={`${laneList} overflow-hidden`}>
+        {rows(4, () => (
+          <div className={tile}>
+            <div className={tileBody}>
+              <b className="text-[19px] leading-[23px]">
+                <Bone w={10} />
+              </b>
+              <span className="font-code text-[13px] leading-[18px]">
+                <Bone w={9} />
+              </span>
+              <span className="col-span-full text-[14px] leading-[18px]">
+                <Bone w={18} />
+              </span>
+              <span className="col-span-full flex items-center justify-between">
+                <span className="inline-flex rounded-full bg-glass-100 px-2.5 py-0.5 text-xs leading-[18px]">
+                  <Bone w={9} />
+                </span>
+                <span className="text-[13px] leading-[18px]">
+                  <Bone w={6} />
+                </span>
+              </span>
+            </div>
+            {key !== 'ready' && <div className={`${tileStep} opacity-60`} />}
+          </div>
+        ))}
+      </div>
+    </section>
+  );
+  return (
+    <Loading label="the counter" className={root}>
+      <header className={bar}>
+        <Image src={logo} alt="Washed Up Yo" preload sizes="84px" className={logoClass} />
+        <div className={searchForm}>
+          <div className={`${searchInput} flex items-center text-ink-subtle`}>Name, phone or no.</div>
+        </div>
+        <Block className="ml-auto h-16 w-[198px] flex-none narrow:w-[138px]" />
+      </header>
+      <main className={body}>
+        <div className={tabs}>
+          {STAGES.map(([key, title]) => (
+            <span key={key} className={`${tab} ${key === 'ready' ? choiceOn : 'bg-white'}`}>
+              <b className="font-display text-[24px] leading-[26px]">
+                <Bone w={1.4} />
+              </b>
+              <span>{title}</span>
+            </span>
+          ))}
+        </div>
+        <div className={`${lanes} grid-cols-3`}>{STAGES.map(([key, title]) => lane(key, title))}</div>
+      </main>
+      <footer className={foot}>
+        <span className={footItem}>Expense</span>
+        <span className={footItem}>Close cash</span>
+        <span className={footItem}>
+          Collected today · <Bone w={1} />
+        </span>
+        <span className={newOrder}>+ New order</span>
+      </footer>
+    </Loading>
   );
 }

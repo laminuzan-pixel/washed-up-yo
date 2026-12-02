@@ -6,6 +6,7 @@ import { CounterLink as Link, go } from '../tablet-client';
 import { useState } from 'react';
 import logo from '@/ui/washed-up-logo.webp';
 import { useCommand } from '@/ui/feedback';
+import { Bone, Loading, rows } from '@/ui/skeleton';
 import { clockOutAction, enterPinAction, lockOwnerToolsAction } from '../actions';
 import { note, Overlay } from '../counter-ui';
 import { barButton, heading, label, ring } from '../new/intake-ui';
@@ -184,5 +185,35 @@ function Status({ person }: { person: Person }) {
     >
       {text}
     </span>
+  );
+}
+
+/** The names screen while the tablet opens its copy: the real bar and heading, the name cards greyed. */
+export function PeopleSkeleton() {
+  return (
+    <Loading label="the names" className="flex h-[var(--counter-h,100dvh)] flex-col overflow-hidden leading-[normal]">
+      <header className="no-print relative z-[2] flex min-h-20 flex-none items-center gap-3.5 border-b-2 border-navy bg-white px-4 py-1.5 shadow-[0_3px_0_var(--color-aqua)] narrow:gap-2 narrow:px-3">
+        <Image src={logo} alt="Washed Up Yo" preload sizes="84px" className="h-[52px] w-auto max-w-none flex-none max-[479px]:h-11" />
+        <span className="font-display text-[24px] font-semibold max-[479px]:hidden">Shop counter</span>
+      </header>
+      <main className="grid min-h-0 flex-1 content-start gap-[22px] overflow-hidden px-8 py-7 narrow:gap-4 narrow:px-4 narrow:py-[18px]">
+        <div className="grid gap-1">
+          <h1 className={heading}>Who’s at the counter?</h1>
+          <p className={note}>Tap your name, then enter your 4-digit PIN.</p>
+        </div>
+        <div className="grid grid-cols-3 gap-4 narrow:grid-cols-2 narrow:gap-3">
+          {rows(3, () => (
+            <div className="grid min-h-[176px] content-start justify-items-start gap-2.5 rounded-3xl border-2 border-navy bg-white px-5 pt-[22px] pb-[18px] shadow-sticker narrow:min-h-[140px]">
+              <b className="font-display text-[34px] leading-[38px] font-semibold narrow:text-[26px] narrow:leading-[30px]">
+                <Bone w={5} />
+              </b>
+              <span className="text-[15px] leading-[18px]">
+                <Bone w={9} />
+              </span>
+            </div>
+          ))}
+        </div>
+      </main>
+    </Loading>
   );
 }

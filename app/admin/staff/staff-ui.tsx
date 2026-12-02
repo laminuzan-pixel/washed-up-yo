@@ -50,7 +50,7 @@ export function StaffPage({
   children,
 }: {
   current: (typeof TABS)[number][0];
-  sub: string;
+  sub: React.ReactNode;
   warn?: string;
   counts: { needs: number; drafts: number };
   actions?: React.ReactNode;

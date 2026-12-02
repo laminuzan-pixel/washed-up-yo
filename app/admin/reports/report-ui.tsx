@@ -131,7 +131,7 @@ export const running = (vals: number[]) => {
 };
 
 // ── Pieces ───────────────────────────────────────────────────────────────
-export function Card({ id, title, note, wide, children }: { id: string; title: string; note?: string; wide?: boolean; children: React.ReactNode }) {
+export function Card({ id, title, note, wide, children }: { id: string; title: string; note?: React.ReactNode; wide?: boolean; children: React.ReactNode }) {
   return (
     <section className={`${s.card} ${wide ? c.wide : ''}`} aria-labelledby={id}>
       <h2 className={t.h2} id={id}>

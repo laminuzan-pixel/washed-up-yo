@@ -82,7 +82,7 @@ export async function missingOrCount(db: Db, today: string) {
   return (await listExpenses(db, { from: `${today.slice(0, 7)}-01`, to: today, missingOr: true })).length;
 }
 
-export function MoneyPage({ current, sub, missing, actions, children }: { current: (typeof TABS)[number][0]; sub: string; missing: number; actions?: React.ReactNode; children: React.ReactNode }) {
+export function MoneyPage({ current, sub, missing, actions, children }: { current: (typeof TABS)[number][0]; sub: React.ReactNode; missing: number; actions?: React.ReactNode; children: React.ReactNode }) {
   return (
     <div className={s.root}>
       <div className={s.head}>
@@ -135,6 +135,24 @@ export function Total({ label, value, note, warn, valueClass }: { label: string;
       <p>{label}</p>
       <b className={valueClass}>{value}</b>
       <small>{note}</small>
+    </div>
+  );
+}
+
+/** The Filters row while a page loads: the button and the idle note as they first show, with the page's actions. */
+export function FiltersSkeleton({ idle, children }: { idle: string; children?: React.ReactNode }) {
+  return (
+    <div className={s.mf}>
+      <span className={s.mfFilter}>
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true">
+          <path d="M4 7h16M7 12h10M10 17h4" />
+        </svg>
+        Filters
+      </span>
+      <div className={s.mfActive}>
+        <span className={s.hint}>Showing {idle}</span>
+      </div>
+      {children && <span className={s.mfRowEnd}>{children}</span>}
     </div>
   );
 }

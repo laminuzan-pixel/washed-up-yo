@@ -12,7 +12,7 @@ const TABS = [
   ['/admin/owners/profit', 'Profit'],
 ] as const;
 
-export function OwnersPage({ current, sub, drafts, actions, children }: { current: (typeof TABS)[number][0]; sub: string; drafts: number; actions?: React.ReactNode; children: React.ReactNode }) {
+export function OwnersPage({ current, sub, drafts, actions, children }: { current: (typeof TABS)[number][0]; sub: React.ReactNode; drafts: number; actions?: React.ReactNode; children: React.ReactNode }) {
   return (
     <div className={s.root}>
       <div className={s.head}>
