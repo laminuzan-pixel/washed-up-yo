@@ -1,0 +1,137 @@
+/* The Staff area (People, Attendance, Payroll, Cash advances), ported from the chosen canvas design (staff.css,
+   staff-a.css). Builds on money.module.css for the shell, totals, day bands, pills and dialogs. Phone first; the
+   desktop layout starts at 1024px like the admin nav. */
+.warn { color: #9a4a00; }
+.sub2 { display: block; font-size: 12px; line-height: 16px; font-weight: 600; color: #4a4f80; }
+.dot { display: inline-block; flex: 0 0 auto; width: 8px; height: 8px; border-radius: 50%; background: #0f6e4c; margin-right: 6px; vertical-align: 1px; }
+.flags { display: flex; flex-wrap: wrap; gap: 4px; }
+.l { display: block; font-size: 12px; line-height: 16px; font-weight: 700; color: #4a4f80; }
+.who { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.who > span:last-child { min-width: 0; }
+.who b { display: block; font-size: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.who small { display: block; font-size: 13px; font-weight: 600; color: #4a4f80; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.h2 { margin: 0; font-size: 18px; line-height: 24px; font-weight: 700; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; }
+.h2 small { font-size: 14px; font-weight: 600; color: #4a4f80; }
+.pillDraft { background: #fff1dc; color: #9a4a00; }
+.linkBtn { font: inherit; font-size: 14px; font-weight: 700; border: 0; background: none; padding: 0; cursor: pointer; }
+.linkBtn:focus-visible { outline: none; box-shadow: 0 0 0 3px #fff, 0 0 0 6px #1670d8; border-radius: 4px; }
+
+/* Pay period switcher */
+.per { display: inline-flex; align-items: center; gap: 2px; padding: 3px; border-radius: 12px; background: #fff; border: 1.5px solid #7c84b8; }
+.per a, .per span[aria-disabled] { width: 40px; height: 40px; border-radius: 8px; color: #11135c; display: grid; place-items: center; }
+.per a:hover { background: #e6f1fe; }
+.per span[aria-disabled] { color: #6b72aa; }
+.per a:focus-visible { outline: none; box-shadow: 0 0 0 3px #fff, 0 0 0 6px #1670d8; }
+.per svg { width: 20px; height: 20px; }
+.perLabel { padding: 0 8px; font-weight: 700; font-size: 15px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+
+/* Small in-row action */
+.mini { font: inherit; display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 44px; padding: 0 14px; border-radius: 12px; border: 2px solid #11135c; background: #1670d8; color: #fff; font-size: 14px; font-weight: 700; cursor: pointer; white-space: nowrap; box-shadow: 0 2px 0 #11135c; box-sizing: border-box; text-decoration: none; }
+.mini:active { transform: translateY(2px); box-shadow: none; }
+.mini:disabled { opacity: 0.5; cursor: not-allowed; }
+.miniGhost { background: #fff; color: #11135c; border: 1.5px solid #7c84b8; box-shadow: none; }
+.miniGhost:hover { border-color: #1670d8; color: #1670d8; }
+.mini:focus-visible { outline: none; box-shadow: 0 0 0 3px #fff, 0 0 0 6px #1670d8; }
+
+/* Kind dots for advance movements */
+.kAdvance i { background: #11135c; }
+.kDeduction i { background: #7fe0f0; }
+.kAdjust i { background: #fff; }
+
+/* People list (phone: stacked) */
+.srow { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-areas: 'who edit' 'now now' 'sched rate' 'allow owed'; gap: 10px 12px; padding: 14px 4px; border-bottom: 1px solid #d3daee; align-items: center; font-size: 15px; }
+.srow:last-child { border-bottom: 0; }
+.sWho { grid-area: who; }
+.sSched { grid-area: sched; }
+.sRate { grid-area: rate; text-align: right; }
+.sAllow { grid-area: allow; }
+.sOwed { grid-area: owed; text-align: right; }
+.sNow { grid-area: now; }
+.sEdit { grid-area: edit; justify-self: end; }
+.off { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 12px; border-radius: 12px; background: #f3f6fc; }
+.off p { margin: 0; flex: 1 1 220px; font-size: 14px; color: #4a4f80; }
+.off p b { color: #11135c; }
+
+/* Attendance rows */
+.arow { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; grid-template-areas: 'who who hrs' 'in out extra' 'flags flags flags' 'ot ot fix'; gap: 6px 12px; padding: 12px 4px; border-bottom: 1px solid #d3daee; align-items: center; font-size: 15px; }
+.arow:last-child { border-bottom: 0; }
+.aWho { grid-area: who; }
+.aIn { grid-area: in; font-variant-numeric: tabular-nums; }
+.aOut { grid-area: out; font-variant-numeric: tabular-nums; }
+.aOut::before { content: '→ '; color: #4a4f80; }
+.aHrs { grid-area: hrs; text-align: right; font-weight: 700; font-variant-numeric: tabular-nums; }
+.aFlags { grid-area: flags; }
+.aExtra { grid-area: extra; text-align: right; font-size: 14px; color: #4a4f80; font-variant-numeric: tabular-nums; }
+.aOt { grid-area: ot; }
+.aFix { grid-area: fix; justify-self: end; }
+.aFlags:empty, .aOt:empty, .aExtra:empty { display: none; }
+.live { color: #0f6e4c; font-weight: 700; }
+.miss { color: #b42318; font-weight: 700; }
+
+/* Payroll */
+.runbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
+.prow { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-areas: 'who net' 'days basic' 'allow ot' 'ut adj' 'gross adv' 'edit edit'; gap: 10px 12px; padding: 14px 4px; border-bottom: 1px solid #d3daee; font-size: 15px; font-variant-numeric: tabular-nums; align-items: start; }
+.prow:last-child { border-bottom: 0; }
+.pWho { grid-area: who; align-self: center; }
+.pDays { grid-area: days; }
+.pBasic { grid-area: basic; }
+.pAllow { grid-area: allow; }
+.pOt { grid-area: ot; }
+.pUt { grid-area: ut; }
+.pAdj { grid-area: adj; }
+.pGross { grid-area: gross; }
+.pAdv { grid-area: adv; }
+.pNet { grid-area: net; text-align: right; align-self: center; font-family: var(--font-display); font-size: 22px; line-height: 28px; font-weight: 600; }
+.pEdit { grid-area: edit; }
+.pEdit .mini { width: 100%; }
+.ptot { display: grid; gap: 4px; padding-top: 12px; border-top: 2px solid #d3daee; font-variant-numeric: tabular-nums; }
+.ptot p { margin: 0; display: flex; justify-content: space-between; gap: 12px; font-weight: 600; color: #4a4f80; }
+.ptot p b { color: #11135c; }
+.ptot p.ptotNet { font-size: 18px; color: #11135c; font-weight: 700; }
+.approve { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 12px 16px; border-radius: 12px; background: #e6f1fe; }
+.approve > p { margin: 0; flex: 1 1 260px; font-size: 14px; line-height: 20px; }
+.approve > p b { display: block; font-size: 15px; }
+.approveDo { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; }
+.approveDo select { width: auto; }
+
+/* Advances */
+.bal { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: 'who owes' 'after adj'; gap: 6px 12px; padding: 12px 4px; border-bottom: 1px solid #d3daee; align-items: center; font-size: 15px; }
+.bal:last-child { border-bottom: 0; }
+.bWho { grid-area: who; }
+.bOwes { grid-area: owes; text-align: right; font-family: var(--font-display); font-size: 20px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.bAfter { grid-area: after; font-size: 14px; color: #4a4f80; }
+.bAdj { grid-area: adj; justify-self: end; }
+.vrow { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: 'kind amt' 'what bal'; gap: 4px 12px; padding: 12px 4px; border-bottom: 1px solid #d3daee; align-items: center; font-size: 15px; }
+.vrow:last-child { border-bottom: 0; }
+.vKind { grid-area: kind; display: flex; align-items: center; gap: 8px; }
+.vWho { font-weight: 700; }
+.vWhat { grid-area: what; font-size: 14px; color: #4a4f80; }
+.vBy { display: none; }
+.vAmt { grid-area: amt; }
+.vBal { grid-area: bal; text-align: right; font-size: 13px; font-weight: 600; color: #4a4f80; font-variant-numeric: tabular-nums; }
+.vBal::before { content: 'Balance '; }
+
+@media (min-width: 1024px) {
+  .l { display: none; }
+  .srow, .theadS { grid-template-columns: minmax(0, 1.4fr) 180px 120px minmax(0, 1fr) 130px 220px 60px; grid-template-areas: 'who sched rate allow owed now edit'; gap: 12px; }
+  .srow:hover, .arow:hover, .prow:hover, .vrow:hover { background: #e6f1fe; }
+
+  .arow, .theadA { grid-template-columns: 210px 96px 120px 130px minmax(0, 1fr) 100px 190px 120px; grid-template-areas: 'who in out hrs flags extra ot fix'; gap: 12px; }
+  .aOut::before { content: none; }
+  .aHrs { text-align: right; font-weight: 600; }
+  .aFlags:empty, .aOt:empty, .aExtra:empty { display: block; }
+
+  .prow, .theadP { grid-template-columns: minmax(0, 1.3fr) 56px repeat(8, minmax(0, 1fr)) 70px; grid-template-areas: 'who days basic allow ot ut adj gross adv net edit'; gap: 12px; align-items: center; }
+  .prow > span:not(.pWho) { text-align: right; }
+  .pNet { font-family: inherit; font-size: 16px; line-height: 22px; font-weight: 700; }
+  .pEdit .mini { width: auto; }
+  .ptot { justify-items: end; }
+  .ptot p { gap: 24px; min-width: 320px; }
+
+  .bal { grid-template-columns: minmax(0, 1fr) 160px 300px 80px; grid-template-areas: 'who owes after adj'; }
+  .vrow, .theadV { grid-template-columns: 220px minmax(0, 1fr) 90px 140px 150px; grid-template-areas: 'kind what by amt bal'; gap: 12px; }
+  .vWhat { color: #11135c; font-size: 15px; }
+  .vBy { display: block; font-size: 14px; color: #4a4f80; }
+  .vBal::before { content: none; }
+  .vBal { font-size: 15px; color: #11135c; }
+}

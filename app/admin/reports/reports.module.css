@@ -1,0 +1,67 @@
+/* The Reports area (Money, Operations and customers, Payroll owners and vouchers), ported from the chosen canvas design
+   (reports.css). Builds on money.module.css and staff.module.css. Phone first; the desktop layout starts at 1024px like
+   the admin nav. */
+.c1 { background: #1670d8; }
+.c2 { background: #7fe0f0; }
+.c3 { background: #eb6834; }
+.soft { opacity: 0.45; }
+.exportIcon { width: 18px; height: 18px; }
+
+/* Chart frame: y grid with labels on the left, plot area, x labels below */
+.chart { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; min-width: 0; }
+.plot { position: relative; box-sizing: content-box; height: 200px; margin-left: 48px; border-bottom: 1.5px solid #7c84b8; }
+.plotSm { height: 150px; }
+.grid { position: absolute; inset: 0; display: flex; flex-direction: column; justify-content: space-between; pointer-events: none; }
+.grid span { position: relative; display: block; border-top: 1px dashed #d3daee; }
+.grid span:last-child { border-top-color: transparent; }
+.grid em { position: absolute; right: calc(100% + 8px); top: -8px; font-style: normal; font-size: 11px; font-weight: 600; color: #4a4f80; white-space: nowrap; font-variant-numeric: tabular-nums; line-height: normal; }
+.line { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.line polyline { fill: none; stroke-width: 3; stroke-linejoin: round; stroke-linecap: round; vector-effect: non-scaling-stroke; }
+.bars { position: absolute; inset: 0; display: flex; align-items: flex-end; gap: 4px; padding: 0 4px; }
+.bar { flex: 1 1 0; min-width: 0; height: 100%; display: flex; flex-direction: column-reverse; }
+.bar i { display: block; border-radius: 4px 4px 0 0; box-shadow: inset 0 0 0 1.5px #11135c; }
+.bar i + i { border-radius: 4px 4px 0 0; margin-bottom: -1.5px; }
+.barWide { flex: 0 1 64px; }
+.bar b { display: block; text-align: center; font-size: 12px; font-weight: 700; margin-bottom: 4px; font-variant-numeric: tabular-nums; }
+.x { display: flex; gap: 4px; margin-left: 48px; padding: 0 4px; }
+.x span { flex: 1 1 0; min-width: 0; text-align: center; font-size: 11px; font-weight: 600; color: #4a4f80; white-space: nowrap; }
+.x span:first-child { text-align: left; }
+.x span:last-child { text-align: right; }
+.xWide span { flex: 0 1 64px; text-align: center !important; }
+.xEven span { text-align: center !important; }
+/* Many bars on a phone: label every other one. */
+.xDense span:nth-child(even) { visibility: hidden; }
+.barsWide { justify-content: space-around; }
+.xWide { justify-content: space-around; }
+.legend { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 13px; font-weight: 700; }
+.legend span { display: inline-flex; align-items: center; gap: 6px; }
+.legend i { width: 12px; height: 12px; border-radius: 3px; box-shadow: inset 0 0 0 1.5px #11135c; }
+.legend .dash { width: 16px; height: 3px; border-radius: 2px; box-shadow: none; }
+
+/* Horizontal bars (expense groups, kilos, unpaid ages) */
+.hrow { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 12px; padding: 10px 4px; border-bottom: 1px solid #d3daee; align-items: center; font-size: 15px; font-variant-numeric: tabular-nums; }
+.hrow:last-child { border-bottom: 0; }
+.hrow b { font-weight: 700; }
+.hbar { grid-column: 1 / -1; display: block; height: 10px; border-radius: 9999px; background: #e8eefa; overflow: hidden; }
+.hbar i { display: block; height: 100%; border-radius: 9999px; }
+.cats { grid-column: 1 / -1; display: grid; gap: 2px; margin: 2px 0 0; padding: 0; list-style: none; font-size: 14px; color: #4a4f80; }
+.cats li { display: flex; justify-content: space-between; gap: 12px; }
+
+/* Plain list rows (top customers, vouchers, missing ORs) */
+.lrow { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 12px; padding: 10px 4px; border-bottom: 1px solid #d3daee; align-items: center; font-size: 15px; font-variant-numeric: tabular-nums; }
+.lrow:last-child { border-bottom: 0; }
+.lrow small { display: block; font-size: 13px; font-weight: 600; color: #4a4f80; }
+.lrow > b { font-weight: 700; text-align: right; }
+.name { font-size: 15px; }
+
+/* Cards in a two-column grid */
+.grid2 { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
+.wide { min-width: 0; }
+
+@media (min-width: 1024px) {
+  .grid2 { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
+  .wide { grid-column: 1 / -1; }
+  .plot { height: 240px; }
+  .plotSm { height: 170px; }
+  .xDense span:nth-child(even) { visibility: visible; }
+}

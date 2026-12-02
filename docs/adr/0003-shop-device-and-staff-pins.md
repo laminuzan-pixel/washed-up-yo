@@ -1,0 +1,3 @@
+# Staff use PINs on a signed-in shop device, not personal accounts
+
+The shop tablet stays signed in as the shop device; staff identify themselves with a 4-digit PIN at clock-in, which makes them the active staff member until they clock out or another staff member takes over. Every order, payment and status change records the active staff member, so shortages can be traced without giving staff logins. Only the two owners have real logins (owner login), and owner pages are never reachable from the shop device session. Owners also have a shop-device PIN: taking over the tablet with it unlocks owner-only counter actions (voids, expenses an owner paid) until someone else takes over, without exposing the admin pages.

@@ -1,0 +1,1 @@
+ALTER TABLE "payroll_run" ADD COLUMN "paid_at" timestamp with time zone;

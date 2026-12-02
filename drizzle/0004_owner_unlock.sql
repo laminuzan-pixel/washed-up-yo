@@ -1,0 +1,1 @@
+ALTER TABLE "shop_device" ADD COLUMN "active_since" timestamp with time zone;

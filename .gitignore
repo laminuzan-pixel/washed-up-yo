@@ -1,0 +1,12 @@
+node_modules/
+.next/
+next-env.d.ts
+*.tsbuildinfo
+.env
+.env.local
+.pglite/
+test-results/
+.pglite-e2e/
+.next-e2e/
+e2e/.auth/
+playwright-report/

@@ -1,0 +1,99 @@
+/* The Setup area (General, Services and prices, Vouchers, Expense categories, Shop device), ported from the chosen
+   canvas design (setup.css, setup-a.css). Builds on money.module.css and staff.module.css. Phone first; the desktop
+   layout starts at 1024px like the admin nav. */
+.code { font-family: ui-monospace, 'SF Mono', 'Cascadia Mono', Menlo, monospace; font-weight: 700; font-size: 15px; letter-spacing: 0.04em; color: #11135c; }
+.toggle { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; font-size: 14px; font-weight: 700; cursor: pointer; }
+.toggle input { appearance: none; width: 40px; height: 24px; margin: 0; border-radius: 9999px; background: #7c84b8; position: relative; cursor: pointer; flex: 0 0 auto; }
+.toggle input::after { content: ''; position: absolute; top: 3px; left: 3px; width: 18px; height: 18px; border-radius: 50%; background: #fff; transition: left 0.12s ease; }
+.toggle input:checked { background: #0f6e4c; }
+.toggle input:checked::after { left: 19px; }
+.toggle input:focus-visible { outline: none; box-shadow: 0 0 0 3px #fff, 0 0 0 6px #1670d8; }
+.brow { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 44px; gap: 8px; align-items: center; }
+.browHead { font-size: 13px; font-weight: 700; color: #4a4f80; }
+.x { width: 44px; height: 44px; border: 0; border-radius: 12px; background: transparent; color: #4a4f80; display: grid; place-items: center; cursor: pointer; }
+.x:hover { background: #fde8e6; color: #b42318; }
+.x:focus-visible { outline: none; box-shadow: 0 0 0 3px #fff, 0 0 0 6px #1670d8; }
+.x svg { width: 18px; height: 18px; }
+.end { align-self: end; }
+.upper { text-transform: uppercase; }
+
+.cardhead { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; }
+.cardhead p { margin: 4px 0 0; font-size: 14px; color: #4a4f80; max-width: 640px; }
+.cols { display: grid; gap: 16px; }
+.hint14 { font-size: 14px; }
+.hint15 { font-size: 15px; }
+
+/* Add-on fee table */
+.brk { display: grid; gap: 0 24px; }
+.brow2 { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 12px; padding: 10px 4px; border-bottom: 1px solid #d3daee; font-size: 15px; font-variant-numeric: tabular-nums; }
+.brow2 b { font-weight: 700; }
+.theadB { grid-template-columns: minmax(0, 1fr) auto; }
+.pinrow { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+
+/* Services */
+.srow { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-areas: 'name edit' 'rate min' 'orders status'; gap: 8px 12px; padding: 14px 4px; border-bottom: 1px solid #d3daee; align-items: center; font-size: 15px; font-variant-numeric: tabular-nums; }
+.srow:last-child { border-bottom: 0; }
+.sName { grid-area: name; font-weight: 700; font-size: 16px; }
+.sPer { display: none; }
+.sRate { grid-area: rate; }
+.sMin { grid-area: min; text-align: right; }
+.sOrders { grid-area: orders; }
+.sStatus { grid-area: status; justify-self: end; }
+.sEdit { grid-area: edit; justify-self: end; }
+.isOff { color: #4a4f80; }
+
+/* Vouchers */
+.vrow { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: 'code status' 'disc uses' 'rules rules' 'acts acts'; gap: 6px 12px; padding: 14px 4px; border-bottom: 1px solid #d3daee; align-items: center; font-size: 15px; font-variant-numeric: tabular-nums; }
+.vrow:last-child { border-bottom: 0; }
+.vCode { grid-area: code; }
+.vCode small { display: block; font-size: 13px; font-weight: 600; color: #4a4f80; }
+.vDisc { grid-area: disc; font-weight: 700; }
+.vRules { grid-area: rules; font-size: 14px; color: #4a4f80; }
+.vUses { grid-area: uses; text-align: right; font-size: 14px; }
+.vUses small { display: block; color: #4a4f80; font-weight: 600; font-size: 13px; }
+.vGiven { display: none; }
+.vStatus { grid-area: status; justify-self: end; }
+.vActs { grid-area: acts; display: flex; gap: 16px; }
+.made { margin: 0; padding: 16px; border-radius: 12px; background: #e3f6ec; font-size: 15px; line-height: 22px; }
+.made b { display: block; font-family: ui-monospace, 'SF Mono', 'Cascadia Mono', Menlo, monospace; font-size: 28px; line-height: 34px; letter-spacing: 0.06em; }
+
+/* Categories */
+.crow { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: 'name spent' 'count edit'; gap: 4px 12px; padding: 12px 4px; border-bottom: 1px solid #d3daee; align-items: center; font-size: 15px; font-variant-numeric: tabular-nums; }
+.crow:last-child { border-bottom: 0; }
+.cName { grid-area: name; font-weight: 700; }
+.cCount { grid-area: count; font-size: 14px; color: #4a4f80; }
+.cSpent { grid-area: spent; text-align: right; font-weight: 700; }
+.cEdit { grid-area: edit; justify-self: end; }
+.groupEmpty { padding: 10px 4px; font-size: 14px; color: #4a4f80; margin: 0; }
+
+/* Devices */
+.drow { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: 'who act' 'meta meta' 'now now'; gap: 6px 12px; padding: 14px 4px; border-bottom: 1px solid #d3daee; align-items: center; font-size: 15px; }
+.drow:last-child { border-bottom: 0; }
+.dWho { grid-area: who; display: flex; align-items: center; gap: 12px; font-weight: 700; font-size: 16px; min-width: 0; }
+.dIc { flex: 0 0 auto; width: 40px; height: 40px; border-radius: 12px; background: #e6f1fe; color: #1670d8; display: grid; place-items: center; }
+.dIc svg { width: 22px; height: 22px; }
+.dMeta { grid-area: meta; font-size: 14px; color: #4a4f80; }
+.dNow { grid-area: now; }
+.dAct { grid-area: act; justify-self: end; }
+.this { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 12px 16px; border-radius: 12px; background: #e6f1fe; }
+.this p { margin: 0; flex: 1 1 280px; font-size: 14px; line-height: 20px; }
+.this p b { display: block; font-size: 15px; }
+
+@media (min-width: 1024px) {
+  .cols { grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr); align-items: start; }
+  .brk { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .srow, .theadS { grid-template-columns: minmax(0, 1.4fr) 120px 130px 130px 150px 110px 60px; grid-template-areas: 'name per rate min orders status edit'; gap: 12px; }
+  .sPer { display: block; grid-area: per; }
+  .sRate, .sOrders { text-align: right; }
+  .sStatus { justify-self: start; }
+  .vrow, .theadV { grid-template-columns: 190px 120px minmax(0, 1fr) 90px 120px 90px 150px; grid-template-areas: 'code disc rules uses given status acts'; gap: 12px; }
+  .vUses small { display: none; }
+  .vGiven { display: block; grid-area: given; text-align: right; }
+  .vStatus { justify-self: start; }
+  .vActs { justify-content: flex-end; }
+  .crow, .theadC { grid-template-columns: minmax(0, 1fr) 170px 170px 60px; grid-template-areas: 'name count spent edit'; gap: 12px; }
+  .cCount { text-align: right; color: #11135c; font-size: 15px; }
+  .drow, .theadD { grid-template-columns: minmax(0, 1fr) 280px 200px 140px; grid-template-areas: 'who meta now act'; gap: 12px; }
+  .dMeta { color: #11135c; font-size: 15px; }
+  .srow:hover, .vrow:hover, .crow:hover, .drow:hover { background: #e6f1fe; }
+}

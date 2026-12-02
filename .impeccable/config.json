@@ -1,0 +1,17 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "border-accent-on-rounded",
+        "value": "*",
+        "files": [
+          "app/counter/counter-board.tsx"
+        ],
+        "createdAt": "2026-11-22T08:33:14.233Z",
+        "reason": "Claude decided: the 2px navy border-t is the divider above the card's step button, same width and colour as the card's outline, as drawn on the approved Counter canvas (.ca-step)"
+      }
+    ]
+  }
+}

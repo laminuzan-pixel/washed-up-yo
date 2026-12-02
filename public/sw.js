@@ -1,0 +1,47 @@
+// The shop tablet's offline shell: keeps the counter page and the files it runs on, so the counter opens without
+// internet. Its data lives in the page's own database (IndexedDB), not here. Sync requests (/api) always go to the network.
+// shortcut: files from older builds stay in the cache until the browser clears it; bump CACHE if it ever grows too big.
+const CACHE = 'counter-v1';
+
+self.addEventListener('install', (event) => {
+  self.skipWaiting();
+  event.waitUntil(caches.open(CACHE).then((c) => c.add('/counter')).catch(() => undefined));
+});
+
+self.addEventListener('activate', (event) => {
+  event.waitUntil(
+    caches
+      .keys()
+      .then((keys) => Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k))))
+      .then(() => self.clients.claim()),
+  );
+});
+
+const keep = (request, response) => {
+  if (response.ok) {
+    const copy = response.clone();
+    caches.open(CACHE).then((c) => c.put(request, copy));
+  }
+  return response;
+};
+
+self.addEventListener('fetch', (event) => {
+  const req = event.request;
+  const url = new URL(req.url);
+  if (req.method !== 'GET' || url.origin !== self.location.origin || url.pathname.startsWith('/api/')) return;
+
+  // The counter page, whatever screen its query asks for: fresh when online, the kept copy when not.
+  if (req.mode === 'navigate' && url.pathname === '/counter') {
+    event.respondWith(
+      fetch(req)
+        .then((res) => keep('/counter', res))
+        .catch(() => caches.match('/counter').then((hit) => hit || Response.error())),
+    );
+    return;
+  }
+
+  // Built files never change under the same name, so a kept copy is always right.
+  if (url.pathname.startsWith('/_next/static/') || url.pathname.startsWith('/_next/image') || /\.(png|webp|ico|woff2?)$/.test(url.pathname)) {
+    event.respondWith(caches.match(req).then((hit) => hit || fetch(req).then((res) => keep(req, res))));
+  }
+});

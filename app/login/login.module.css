@@ -1,0 +1,101 @@
+/* Owner sign in: the logo over a card on the splash, a word for staff under it. Values are the Login design's.
+   Phone below 900px by container query on .wrap. */
+.wrap { container-type: inline-size; }
+.root {
+  min-height: 100dvh;
+  display: grid;
+  place-items: center;
+  padding: 40px 16px;
+  color: var(--color-ink);
+  line-height: normal;
+  /* Soap bubbles in the corners */
+  background:
+    radial-gradient(circle at 8% 14%, var(--color-aqua-100) 0 90px, transparent 91px),
+    radial-gradient(circle at 15% 30%, var(--color-soap-100) 0 40px, transparent 41px),
+    radial-gradient(circle at 92% 80%, var(--color-aqua-100) 0 130px, transparent 131px),
+    radial-gradient(circle at 82% 92%, var(--color-soap-100) 0 52px, transparent 53px),
+    var(--color-surface);
+}
+.main { width: 100%; max-width: 440px; display: grid; justify-items: center; gap: 22px; }
+.logo { height: 112px; width: auto; display: block; }
+
+.card { width: 100%; padding: 28px 28px 30px; background: #fff; border: 2px solid var(--color-navy); border-radius: 24px; box-shadow: var(--shadow-sticker); }
+.h1 { font-family: var(--font-display); font-size: 32px; line-height: 38px; font-weight: 600; }
+.sub { margin-top: 4px; color: var(--color-ink-muted); font-size: 15px; line-height: 21px; }
+
+.form { margin-top: 22px; display: grid; gap: 16px; }
+.label { display: grid; gap: 6px; font-size: 15px; font-weight: 600; }
+.input {
+  font: inherit;
+  font-size: 17px;
+  width: 100%;
+  min-height: 52px;
+  padding: 0 14px;
+  border: 1.5px solid var(--color-line-strong);
+  border-radius: 12px;
+  background: #fff;
+  color: var(--color-ink);
+}
+.input::placeholder { color: var(--color-ink-subtle); }
+.input:focus { outline: 2px solid transparent; border-color: var(--color-soap); box-shadow: var(--shadow-focus); }
+.pw { position: relative; display: block; }
+.pw .input { padding-right: 76px; }
+.show {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  bottom: 6px;
+  min-width: 62px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--color-soap-100);
+  color: var(--color-soap);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.show:focus-visible { outline: 2px solid transparent; box-shadow: var(--shadow-focus); }
+.err { display: flex; gap: 8px; padding: 8px 12px; border-radius: 12px; background: var(--color-danger-100); font-size: 14px; line-height: 20px; }
+.errText { display: grid; gap: 1px; color: var(--color-ink); }
+.errText b { color: var(--color-danger); }
+.go {
+  width: 100%;
+  min-height: 54px;
+  margin-top: 4px;
+  padding: 0 20px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font: inherit;
+  font-size: 17px;
+  font-weight: 700;
+  line-height: 1.2;
+  color: #fff;
+  background: var(--color-soap);
+  border: 1px solid var(--color-navy);
+  border-radius: 12px;
+  box-shadow: var(--shadow-sticker);
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: transform 0.08s ease, box-shadow 0.08s ease, background-color 0.12s ease;
+}
+.go:hover { background: var(--color-brand-800); }
+.go:active { transform: translateY(4px); box-shadow: none; }
+.go:focus-visible { outline: 2px solid transparent; box-shadow: var(--shadow-focus); }
+.go:disabled { opacity: 0.45; cursor: not-allowed; }
+
+.staff { max-width: 380px; text-align: center; color: var(--color-ink-muted); font-size: 14px; line-height: 20px; }
+.staff b { color: var(--color-ink); }
+
+@media (prefers-reduced-motion: reduce) {
+  .go { transition: none; }
+}
+
+@container (max-width: 899px) {
+  .root { align-items: start; padding: 36px 16px 32px; }
+  .logo { height: 88px; }
+  .card { padding: 22px 18px 24px; }
+  .h1 { font-size: 28px; line-height: 34px; }
+}
