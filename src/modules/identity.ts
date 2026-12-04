@@ -275,10 +275,16 @@ const hhmm = (at: Date) => at.toLocaleTimeString('en-GB', { timeZone: 'Asia/Mani
 export async function tabletOffline(db: Db, now: Date) {
   const [d] = await db.select().from(shopDevice).where(and(connected, isNotNull(shopDevice.lastSeenAt))).orderBy(desc(shopDevice.createdAt)).limit(1);
   if (!d?.lastSeenAt || now.getTime() - d.lastSeenAt.getTime() <= SILENT_MS) return null;
-  const [h] = await db.select({ open: sql<string | null>`min(${staff.shiftStart})`, close: sql<string | null>`max(${staff.shiftEnd})` }).from(staff).where(eq(staff.active, true));
-  const t = hhmm(now);
-  if (!h.open || !h.close || t < h.open || t > h.close) return null;
+  if (!(await shopOpen(db, now))) return null;
   return { since: d.lastSeenAt, waiting: d.waitingChanges };
+}
+
+/** Whether the shop is open: between the earliest shift start and the latest shift end of active staff. null when no shift hours are set. */
+export async function shopOpen(db: Db, now: Date) {
+  const [h] = await db.select({ open: sql<string | null>`min(${staff.shiftStart})`, close: sql<string | null>`max(${staff.shiftEnd})` }).from(staff).where(eq(staff.active, true));
+  if (!h.open || !h.close) return null;
+  const t = hhmm(now);
+  return t >= h.open && t <= h.close;
 }
 
 /** Owner tools on the shop device lock again this long after the owner's PIN, so a walk-away doesn't leave them open. */

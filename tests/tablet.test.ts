@@ -104,6 +104,19 @@ describe('the shop device’s own copy', () => {
     expect(await onBoard()).toEqual(['Maria', 'Ana']);
   });
 
+  it('skips its check-in after closing unless work is waiting, so the shop’s database can sleep', async () => {
+    const shop = await counterShop();
+    const { tablet } = await tabletFor(shop);
+    expect(await tablet.idle()).toBe(false); // not set up yet
+    await tablet.sync();
+    expect(await tablet.idle()).toBe(false); // 09:00, Vangie's shift is 08:00–17:00
+    dataOf(await tablet.run('enterPin', { person: vangieRef(shop), pin: '1111' }));
+    shop.tick(11 * 60 * 60);
+    expect(await tablet.idle()).toBe(false); // 20:00, but her sign-in still waits to go up
+    await tablet.sync();
+    expect(await tablet.idle()).toBe(true);
+  });
+
   it('keeps work done while a sync was on its way, and sends it before calling the sync done', async () => {
     const shop = await counterShop();
     const { tablet, local, link } = await tabletFor(shop);

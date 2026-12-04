@@ -5,7 +5,7 @@ import { order } from '@/db/schema';
 import type { Db } from '@/db/types';
 import { nextNumber, numbersLeft, type NumberBlock } from '@/domain/numbers';
 import { error, type Actor, type CommandResult } from '@/domain/result';
-import { clockOut, deviceActor, enterPin, lockOwnerTools, noActiveStaff } from '@/modules/identity';
+import { clockOut, deviceActor, enterPin, lockOwnerTools, noActiveStaff, shopOpen } from '@/modules/identity';
 import { applyOne, OFFLINE_COMMANDS, type LocalSchema, type Snapshot, type SyncRequest, type SyncResponse, type WaitingChange } from '@/modules/sync';
 
 export type TabletLink = { now: () => Date; send: (req: SyncRequest) => Promise<SyncResponse> };
@@ -247,7 +247,10 @@ export function createTablet(db: Db, link: TabletLink) {
     };
   }
 
-  return { db, run, online, sync, status, actor, deviceId };
+  /** Nothing waiting and the shop closed: a check-in now would only keep the shop's database from sleeping. */
+  const idle = async () => !!(await deviceId()) && (await waiting()).length === 0 && (await shopOpen(db, link.now())) === false;
+
+  return { db, run, online, sync, status, actor, deviceId, idle };
 }
 
 export type Tablet = ReturnType<typeof createTablet>;
