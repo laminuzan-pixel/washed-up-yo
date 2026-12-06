@@ -8,6 +8,8 @@ export default defineConfig({
   fullyParallel: false,
   workers: 1,
   timeout: 60_000,
+  // The counter's board fills from the tablet's local database, which takes a few seconds on a cold dev server (CI).
+  expect: { timeout: 15_000 },
   use: {
     ...devices['iPad (gen 7) landscape'],
     browserName: 'chromium',
