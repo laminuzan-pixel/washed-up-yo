@@ -1,6 +1,6 @@
 'use client';
 // The counter app: keeps the tablet's copy in sync, says how that is going, and shows the screen the URL asks for.
-import { Suspense } from 'react';
+import { Suspense, useEffect, useState } from 'react';
 import { manilaDateTime } from '@/domain/time';
 import { BoardSkeleton } from './counter-board';
 import { CounterScreens, ScreenSkeleton } from './screens';
@@ -74,19 +74,25 @@ function Gate({ view }: { view?: string }) {
 
 /**
  * Says whether the tablet is reaching the shop, only when there is something to say: offline, work waiting to sync,
- * data older than a day, order numbers running low, or this tablet disconnected.
+ * data older than a day, order numbers running low, this tablet disconnected, or its storage not protected.
  */
 function SyncBar() {
   const { status: s, sync } = useTabletStatus();
+  const [kept, setKept] = useState(true);
+  // Asked again for its answer (the browser gives the same one): refused, it may clear unsynced work when space runs low.
+  useEffect(() => {
+    if (process.env.NODE_ENV === 'production') void navigator.storage?.persist?.().then(setKept);
+  }, []);
   if (!s) return null;
   const stale = !s.lastSyncAt || Date.now() - s.lastSyncAt.getTime() > DAY_MS;
   const fewNumbers = s.numbersLeft < FEW_NUMBERS;
-  if (!s.disconnected && s.online !== false && !s.waiting && !stale && !fewNumbers) return null;
+  if (!s.disconnected && s.online !== false && !s.waiting && !stale && !fewNumbers && kept) return null;
   const parts = [
     s.disconnected ? 'This tablet was disconnected from the shop. Ask an owner to set it up again.' : s.online === false ? 'Offline. Everything still works and is saved on this tablet.' : null,
     s.waiting ? `${s.waiting} change${s.waiting === 1 ? '' : 's'} waiting to sync.` : null,
     stale ? `Last synced ${s.lastSyncAt ? manilaDateTime(s.lastSyncAt) : 'never'}. Prices and vouchers may be out of date.` : null,
     fewNumbers ? `Only ${s.numbersLeft} order numbers left. Sync soon.` : null,
+    kept ? null : 'This browser may clear work saved on the tablet if storage runs low. Open the counter from its home-screen icon, and sync often.',
   ].filter(Boolean);
   return (
     <div role="status" className={`no-print flex flex-wrap items-center gap-x-4 gap-y-1 px-4 py-1.5 text-[15px] font-semibold ${s.online === false || s.disconnected ? 'bg-warning-300' : 'bg-warning-100'}`}>
