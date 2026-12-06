@@ -68,13 +68,37 @@ const ownerOf = (paidBy: string) => (paidBy.startsWith('owner:') ? paidBy.slice(
  */
 export async function moneyMoves(q: Db | Tx, r: Range = {}): Promise<Move[]> {
   const moves: Move[] = [];
+  // Independent reads, sent together: one round trip's wait instead of six.
+  const [pays, cashMoves, exps, advs, runs, profits] = await Promise.all([
+    q
+      .select({ p: payment, number: order.number, name: customer.name })
+      .from(payment)
+      .innerJoin(order, eq(order.id, payment.orderId))
+      .innerJoin(customer, eq(customer.id, order.customerId))
+      .where(inRange(payment.businessDay, r)),
+    q.select().from(cashMovement).where(inRange(cashMovement.businessDay, r)),
+    q
+      .select({ e: expense, category: expenseCategory.name })
+      .from(expense)
+      .innerJoin(expenseCategory, eq(expenseCategory.id, expense.categoryId))
+      .where(inRange(expense.businessDay, r)),
+    q.select({ a: cashAdvance, name: staff.name }).from(cashAdvance).innerJoin(staff, eq(staff.id, cashAdvance.staffId)).where(inRange(cashAdvance.businessDay, r)),
+    q
+      .select({
+        run: payrollRun,
+        net: sql<number>`coalesce(sum(${payrollLine.basic} + ${payrollLine.allowance} + ${payrollLine.overtime} - ${payrollLine.undertime} + ${payrollLine.adjustment} - ${payrollLine.advanceDeduction}), 0)::int`,
+      })
+      .from(payrollRun)
+      .leftJoin(payrollLine, eq(payrollLine.runId, payrollRun.id))
+      .where(and(eq(payrollRun.status, 'paid'), inRange(payrollRun.paidDay, r)))
+      .groupBy(payrollRun.id),
+    q
+      .select({ p: profitPayout, month: profitAllocation.month })
+      .from(profitPayout)
+      .innerJoin(profitAllocation, eq(profitAllocation.id, profitPayout.allocationId))
+      .where(inRange(profitPayout.businessDay, r)),
+  ]);
 
-  const pays = await q
-    .select({ p: payment, number: order.number, name: customer.name })
-    .from(payment)
-    .innerJoin(order, eq(order.id, payment.orderId))
-    .innerJoin(customer, eq(customer.id, order.customerId))
-    .where(inRange(payment.businessDay, r));
   for (const { p, number, name } of pays)
     moves.push({
       at: p.createdAt,
@@ -89,7 +113,7 @@ export async function moneyMoves(q: Db | Tx, r: Range = {}): Promise<Move[]> {
       link: `/admin/orders?order=${p.orderId}`,
     });
 
-  for (const m of await q.select().from(cashMovement).where(inRange(cashMovement.businessDay, r)))
+  for (const m of cashMoves)
     moves.push({
       at: m.createdAt,
       day: m.businessDay,
@@ -103,11 +127,6 @@ export async function moneyMoves(q: Db | Tx, r: Range = {}): Promise<Move[]> {
       link: m.orderId ? `/admin/orders?order=${m.orderId}` : undefined,
     });
 
-  const exps = await q
-    .select({ e: expense, category: expenseCategory.name })
-    .from(expense)
-    .innerJoin(expenseCategory, eq(expenseCategory.id, expense.categoryId))
-    .where(inRange(expense.businessDay, r));
   for (const { e, category } of exps) {
     const owner = ownerOf(e.paidBy);
     moves.push({
@@ -124,7 +143,6 @@ export async function moneyMoves(q: Db | Tx, r: Range = {}): Promise<Move[]> {
     });
   }
 
-  const advs = await q.select({ a: cashAdvance, name: staff.name }).from(cashAdvance).innerJoin(staff, eq(staff.id, cashAdvance.staffId)).where(inRange(cashAdvance.businessDay, r));
   for (const { a, name } of advs) {
     const owner = ownerOf(a.paidFrom);
     moves.push({
@@ -140,15 +158,6 @@ export async function moneyMoves(q: Db | Tx, r: Range = {}): Promise<Move[]> {
     });
   }
 
-  const runs = await q
-    .select({
-      run: payrollRun,
-      net: sql<number>`coalesce(sum(${payrollLine.basic} + ${payrollLine.allowance} + ${payrollLine.overtime} - ${payrollLine.undertime} + ${payrollLine.adjustment} - ${payrollLine.advanceDeduction}), 0)::int`,
-    })
-    .from(payrollRun)
-    .leftJoin(payrollLine, eq(payrollLine.runId, payrollRun.id))
-    .where(and(eq(payrollRun.status, 'paid'), inRange(payrollRun.paidDay, r)))
-    .groupBy(payrollRun.id);
   for (const { run, net } of runs) {
     const owner = ownerOf(run.paidFrom ?? 'shop');
     const gcash = run.paidFrom === 'shop:gcash';
@@ -166,11 +175,6 @@ export async function moneyMoves(q: Db | Tx, r: Range = {}): Promise<Move[]> {
     });
   }
 
-  const profits = await q
-    .select({ p: profitPayout, month: profitAllocation.month })
-    .from(profitPayout)
-    .innerJoin(profitAllocation, eq(profitAllocation.id, profitPayout.allocationId))
-    .where(inRange(profitPayout.businessDay, r));
   for (const { p, month } of profits)
     moves.push({
       at: p.createdAt,

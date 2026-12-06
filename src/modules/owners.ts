@@ -18,8 +18,9 @@ export function balanceText(name: string, balance: number) {
   return `${name} and the shop are even`;
 }
 
-export async function ownerBalances(db: Db, upTo?: string) {
-  const [owners, moves, gOwner, history] = await Promise.all([listOwners(db), moneyMoves(db, { to: upTo }), gcashOwner(db), gcashOwners(db)]);
+/** `allMoves`: the whole ledger already being read for the same page, so it isn't read twice. */
+export async function ownerBalances(db: Db, upTo?: string, allMoves?: Promise<Move[]>) {
+  const [owners, moves, gOwner, history] = await Promise.all([listOwners(db), (!upTo && allMoves) || moneyMoves(db, { to: upTo }), gcashOwner(db), gcashOwners(db)]);
   const b = balancesFrom(moves, history);
   return owners.map((o) => ({ ownerId: o.id, name: o.name, balance: b.get(o.id) ?? 0, text: balanceText(o.name, b.get(o.id) ?? 0), holdsGcash: o.id === gOwner }));
 }
@@ -30,8 +31,8 @@ export type OwnerMove = { day: string; at: Date; kind: MoveKind | 'gcash_in'; ow
  * Every change to an owner's balance, oldest first, with their balance after it. Adds up exactly as balancesFrom does;
  * order payments into the GCash owner's account are one row a day.
  */
-export async function ownerStatement(db: Db): Promise<OwnerMove[]> {
-  const [owners, moves, history] = await Promise.all([listOwners(db), moneyMoves(db), gcashOwners(db)]);
+export async function ownerStatement(db: Db, allMoves?: Promise<Move[]>): Promise<OwnerMove[]> {
+  const [owners, moves, history] = await Promise.all([listOwners(db), allMoves ?? moneyMoves(db), gcashOwners(db)]);
   const nameOf = (id: string | null) => owners.find((o) => o.id === id)?.name ?? 'an owner';
   const first = (text: string) => text.split(' · ')[0];
   const describe = (m: Move, id: string) => {

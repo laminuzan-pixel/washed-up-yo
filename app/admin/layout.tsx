@@ -13,10 +13,10 @@ import { SignOutButton } from './sign-out';
 
 export default async function AdminLayout({ children }: { children: React.ReactNode }) {
   const me = await requireOwner();
+  const [board, device, offline, problems] = await Promise.all([statusBoard(me.db, me.now), currentDevice(), tabletOffline(me.db, me.now), listSyncProblems(me.db)]);
   // The Orders badge: ready orders that still owe money.
-  const owing = (await statusBoard(me.db, me.now)).ready.filter((c) => c.due > 0).length;
-  const onDevice = !!(await currentDevice());
-  const [offline, problems] = await Promise.all([tabletOffline(me.db, me.now), listSyncProblems(me.db)]);
+  const owing = board.ready.filter((c) => c.due > 0).length;
+  const onDevice = !!device;
   return (
     <div className="min-h-screen pb-24 lg:pb-0">
       <header className="no-print sticky top-0 z-20 border-b-2 border-navy bg-white shadow-[0_3px_0_var(--color-aqua)]">

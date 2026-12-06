@@ -444,8 +444,7 @@ function endShift(ctx: DeviceCtx, deviceId: string, p: Person, key?: string) {
 
 /** Display names for actor refs ("staff:<id>" / "owner:<id>"). */
 export async function personNames(db: Db): Promise<Map<string, string>> {
-  const s = await db.select({ id: staff.id, name: staff.name }).from(staff);
-  const o = await db.select({ id: owner.id, name: owner.name }).from(owner);
+  const [s, o] = await Promise.all([db.select({ id: staff.id, name: staff.name }).from(staff), db.select({ id: owner.id, name: owner.name }).from(owner)]);
   return new Map([...s.map((x) => [`staff:${x.id}`, x.name] as const), ...o.map((x) => [`owner:${x.id}`, x.name] as const)]);
 }
 
