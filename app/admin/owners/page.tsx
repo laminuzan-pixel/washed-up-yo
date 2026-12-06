@@ -3,7 +3,7 @@ import { Fragment } from 'react';
 import { peso } from '@/domain/money';
 import { manilaDay } from '@/domain/time';
 import { listOwners } from '@/modules/identity';
-import { MOVE_LABEL } from '@/modules/ledger';
+import { MOVE_LABEL, moneyMoves } from '@/modules/ledger';
 import { listAllocations, ownerBalances, ownerStatement } from '@/modules/owners';
 import { requireOwner } from '@/server/session';
 import { byDay, dayLabel, hrefWith, signed, Total } from '../money/money-ui';
@@ -17,7 +17,8 @@ export default async function OwnersBalancesPage({ searchParams }: { searchParam
   const { db, now } = await requireOwner();
   const q = await searchParams;
   const today = manilaDay(now);
-  const [balances, owners, statement, allocations] = await Promise.all([ownerBalances(db), listOwners(db), ownerStatement(db), listAllocations(db)]);
+  const moves = moneyMoves(db);
+  const [balances, owners, statement, allocations] = await Promise.all([ownerBalances(db, undefined, moves), listOwners(db), ownerStatement(db, moves), listAllocations(db)]);
   const who = balances.find((b) => b.ownerId === q.who)?.ownerId;
   const monthStart = `${today.slice(0, 7)}-01`;
   const rows = statement.filter((r) => r.day >= monthStart && (!who || r.ownerId === who)).reverse();

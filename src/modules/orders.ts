@@ -378,12 +378,14 @@ export type OrderCard = {
 async function toCards(db: Db, rows: { o: OrderRow; customerName: string }[]): Promise<OrderCard[]> {
   if (!rows.length) return [];
   const ids = rows.map((r) => r.o.id);
-  const lines = await db.select().from(orderLine).where(inArray(orderLine.orderId, ids));
-  const paid = await db
-    .select({ orderId: payment.orderId, paid: sql<number>`sum(${payment.amount})::int` })
-    .from(payment)
-    .where(inArray(payment.orderId, ids))
-    .groupBy(payment.orderId);
+  const [lines, paid] = await Promise.all([
+    db.select().from(orderLine).where(inArray(orderLine.orderId, ids)),
+    db
+      .select({ orderId: payment.orderId, paid: sql<number>`sum(${payment.amount})::int` })
+      .from(payment)
+      .where(inArray(payment.orderId, ids))
+      .groupBy(payment.orderId),
+  ]);
   return rows.map(({ o, customerName }) => {
     const p = paid.find((x) => x.orderId === o.id)?.paid ?? 0;
     return {
@@ -458,21 +460,24 @@ export async function getOrder(db: Db, orderId: string) {
   if (!/^[0-9a-f-]{36}$/.test(orderId)) return null;
   const [row] = await cardRows(db).where(eq(order.id, orderId));
   if (!row) return null;
-  const [card] = await toCards(db, [row]);
-  const lines = await db.select().from(orderLine).where(eq(orderLine.orderId, orderId)).orderBy(asc(orderLine.serviceName));
-  const [c] = await db.select().from(customer).where(eq(customer.id, row.o.customerId));
-  const names = await personNames(db);
-  const history = await db.select().from(orderStatusChange).where(eq(orderStatusChange.orderId, orderId)).orderBy(asc(orderStatusChange.id));
-  const payments = await db.select().from(payment).where(eq(payment.orderId, orderId)).orderBy(asc(payment.createdAt));
-  const [v] = row.o.voucherId ? await db.select({ code: voucher.code }).from(voucher).where(eq(voucher.id, row.o.voucherId)) : [];
-  // What the customer still owes on their other orders, so it is asked for at pickup too.
-  const others = await db
-    .select({ id: order.id, due: sql<number>`(${order.total} - coalesce((select sum(p.amount) from payment p where p.order_id = "order".id), 0))::int` })
-    .from(order)
-    .where(and(eq(order.customerId, c.id), ne(order.id, orderId), ne(order.status, 'voided')));
+  // Everything below needs only the order row, so it goes in one round trip's wait.
+  const [[card], lines, [c], names, history, payments, [v], others, offered] = await Promise.all([
+    toCards(db, [row]),
+    db.select().from(orderLine).where(eq(orderLine.orderId, orderId)).orderBy(asc(orderLine.serviceName)),
+    db.select().from(customer).where(eq(customer.id, row.o.customerId)),
+    personNames(db),
+    db.select().from(orderStatusChange).where(eq(orderStatusChange.orderId, orderId)).orderBy(asc(orderStatusChange.id)),
+    db.select().from(payment).where(eq(payment.orderId, orderId)).orderBy(asc(payment.createdAt)),
+    row.o.voucherId ? db.select({ code: voucher.code }).from(voucher).where(eq(voucher.id, row.o.voucherId)) : [],
+    // What the customer still owes on their other orders, so it is asked for at pickup too.
+    db
+      .select({ id: order.id, due: sql<number>`(${order.total} - coalesce((select sum(p.amount) from payment p where p.order_id = "order".id), 0))::int` })
+      .from(order)
+      .where(and(eq(order.customerId, row.o.customerId), ne(order.id, orderId), ne(order.status, 'voided'))),
+    // What "Fix order" can pick: services offered now, plus any no longer offered that are already on this order.
+    db.select({ id: service.id, name: service.name, unit: service.unit }).from(service).where(eq(service.active, true)).orderBy(asc(service.name)),
+  ]);
   const owing = others.filter((x) => x.due > 0);
-  // What "Fix order" can pick: services offered now, plus any no longer offered that are already on this order.
-  const offered = await db.select({ id: service.id, name: service.name, unit: service.unit }).from(service).where(eq(service.active, true)).orderBy(asc(service.name));
   const serviceChoices = [...offered, ...lines.filter((l) => !offered.some((s) => s.id === l.serviceId)).map((l) => ({ id: l.serviceId, name: l.serviceName, unit: l.unit }))];
   return {
     serviceChoices,
