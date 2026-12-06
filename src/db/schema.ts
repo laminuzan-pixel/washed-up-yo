@@ -221,19 +221,24 @@ export const order = pgTable(
     createdAt: createdAt(),
     createdBy: createdBy().notNull(),
   },
-  (t) => [index('order_status_idx').on(t.status), index('order_customer_idx').on(t.customerId)],
+  (t) => [index('order_status_idx').on(t.status), index('order_customer_idx').on(t.customerId), index('order_business_day_idx').on(t.businessDay)],
 );
 
-export const orderLine = pgTable('order_line', {
-  id: uuid('id').primaryKey().defaultRandom(),
-  orderId: uuid('order_id').notNull().references(() => order.id),
-  serviceId: uuid('service_id').notNull().references(() => service.id),
-  serviceName: text('service_name').notNull(),
-  unit: text('unit', { enum: ['kg', 'piece'] }).notNull(),
-  quantity: numeric('quantity', { precision: 10, scale: 2, mode: 'number' }).notNull(),
-  rate: integer('rate').notNull(),
-  amount: integer('amount').notNull(),
-});
+export const orderLine = pgTable(
+  'order_line',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    orderId: uuid('order_id').notNull().references(() => order.id),
+    serviceId: uuid('service_id').notNull().references(() => service.id),
+    serviceName: text('service_name').notNull(),
+    unit: text('unit', { enum: ['kg', 'piece'] }).notNull(),
+    quantity: numeric('quantity', { precision: 10, scale: 2, mode: 'number' }).notNull(),
+    rate: integer('rate').notNull(),
+    amount: integer('amount').notNull(),
+  },
+  // Every order card, receipt and report reads lines by order.
+  (t) => [index('order_line_order_idx').on(t.orderId)],
+);
 
 export const orderStatusChange = pgTable(
   'order_status_change',

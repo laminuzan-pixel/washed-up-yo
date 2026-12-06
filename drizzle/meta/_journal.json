@@ -50,6 +50,13 @@
       "when": 1796189176956,
       "tag": "0006_expense_receipt",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1796533607056,
+      "tag": "0007_order_indexes",
+      "breakpoints": true
     }
   ]
 }

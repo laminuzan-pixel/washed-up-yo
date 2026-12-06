@@ -8,19 +8,25 @@ import { actorRef, error, ownerOnly, success, warning } from '@/domain/result';
 import { manilaDay, monthName } from '@/domain/time';
 import { recordChange } from './history';
 import { personNames } from './identity';
-import { gcashOwners, moneyMoves } from './ledger';
+import { gcashOwners, moneyMoves, type Move } from './ledger';
 
 /**
  * Expected drawer cash: the latest cash count up to that day, plus every cash movement after it (adjustments,
  * cash payments and refunds, GCash change, shop-cash expenses, advances, payouts, remittances).
  */
 export async function expectedCash(q: Db | Tx, day: string) {
-  const [last] = await q.select().from(cashClosing).where(lte(cashClosing.businessDay, day)).orderBy(desc(cashClosing.businessDay)).limit(1);
-  const moves = await moneyMoves(q, { from: last?.businessDay, to: day });
+  const [last] = await lastCount(q, day);
+  return cashAfter(last, await moneyMoves(q, { from: last?.businessDay, to: day }));
+}
+
+const lastCount = (q: Db | Tx, day: string) => q.select().from(cashClosing).where(lte(cashClosing.businessDay, day)).orderBy(desc(cashClosing.businessDay)).limit(1);
+
+/** The count plus the cash moves after it; `moves` may reach back before the count. */
+function cashAfter(last: typeof cashClosing.$inferSelect | undefined, moves: Move[]) {
   // On the counted day, only what happened after the count. Something recorded on a later day but dated the counted day
   // (a forgotten expense) already left the drawer before the count, so it is in the count, not after it.
-  const afterCount = (m: (typeof moves)[number]) =>
-    !last || m.day > last.businessDay || (m.at > last.createdAt && manilaDay(m.at) === m.day);
+  const afterCount = (m: Move) =>
+    !last || m.day > last.businessDay || (m.day === last.businessDay && m.at > last.createdAt && manilaDay(m.at) === m.day);
   return (last?.counted ?? 0) + moves.filter(afterCount).reduce((t, m) => t + m.cash, 0);
 }
 
@@ -37,11 +43,12 @@ export async function drawerCovers(q: Db | Tx, now: Date, amount: number, field 
 /** The drawer for the owners' pages: expected cash now, and GCash received today (kept apart from the drawer). */
 export async function drawerFor(db: Db, now: Date) {
   const day = manilaDay(now);
-  const today = await moneyMoves(db, { from: day, to: day });
-  const all = await moneyMoves(db, { to: day });
+  // Every figure here comes from one read of the ledger.
+  const [[last], all] = await Promise.all([lastCount(db, day), moneyMoves(db, { to: day })]);
+  const today = all.filter((m) => m.day === day);
   return {
     day,
-    expected: await expectedCash(db, day),
+    expected: cashAfter(last, all),
     // Received only: GCash spent today (an expense, a payout) is in the shop GCash total, not in "GCash in today".
     // A refund nets off, so this matches the Today page's GCash after a void.
     gcashToday: today.reduce((t, m) => t + (m.kind === 'refund' ? m.gcash : Math.max(0, m.gcash)), 0),

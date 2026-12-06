@@ -264,12 +264,14 @@ export async function tabletBehind(q: Db | Tx, lastDay: string) {
   );
 }
 
-/** An online tablet checks in every minute or so; this long without one means it has lost its connection. */
-const SILENT_MS = 5 * 60_000;
+/** How often an idle tablet checks in while the shop is open; more often only lets the shop's database sleep less. */
+export const CHECK_IN_EVERY_MS = 15 * 60_000;
+/** This long without a check-in means the tablet has lost its connection. */
+const SILENT_MS = CHECK_IN_EVERY_MS + 5 * 60_000;
 const hhmm = (at: Date) => at.toLocaleTimeString('en-GB', { timeZone: 'Asia/Manila', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
 
 /**
- * The shop tablet looks offline: no check-in for over 5 minutes while the shop is open (between the earliest shift
+ * The shop tablet looks offline: no check-in for over 20 minutes while the shop is open (between the earliest shift
  * start and the latest shift end of active staff). Outside those hours it is simply switched off.
  */
 export async function tabletOffline(db: Db, now: Date) {
@@ -442,8 +444,7 @@ function endShift(ctx: DeviceCtx, deviceId: string, p: Person, key?: string) {
 
 /** Display names for actor refs ("staff:<id>" / "owner:<id>"). */
 export async function personNames(db: Db): Promise<Map<string, string>> {
-  const s = await db.select({ id: staff.id, name: staff.name }).from(staff);
-  const o = await db.select({ id: owner.id, name: owner.name }).from(owner);
+  const [s, o] = await Promise.all([db.select({ id: staff.id, name: staff.name }).from(staff), db.select({ id: owner.id, name: owner.name }).from(owner)]);
   return new Map([...s.map((x) => [`staff:${x.id}`, x.name] as const), ...o.map((x) => [`owner:${x.id}`, x.name] as const)]);
 }
 

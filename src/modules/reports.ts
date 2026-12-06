@@ -90,9 +90,7 @@ export async function salesVsExpenses(db: Db, r: Range, b: Bucket) {
  */
 export async function profitByMonth(db: Db, r: Range) {
   const rows = await salesVsExpenses(db, r, 'month');
-  const out = [];
-  for (const m of rows) out.push({ month: m.bucket, net: m.net, ...(await profitInputs(db, m.bucket)) });
-  return out;
+  return Promise.all(rows.map(async (m) => ({ month: m.bucket, net: m.net, ...(await profitInputs(db, m.bucket)) })));
 }
 
 /** Payments collected by method per bucket, net of refunds. */
@@ -301,8 +299,20 @@ export async function ownerTodo(db: Db, now: Date) {
   const today = manilaDay(now);
   const out: { bad: boolean; title: string; detail: string; href: string }[] = [];
 
-  // The latest count, today's included, so a short tonight shows tonight.
-  const [last] = await db.select().from(cashClosing).where(lte(cashClosing.businessDay, today)).orderBy(desc(cashClosing.businessDay)).limit(1);
+  const prev = payPeriod(addDays(payPeriod(today).start, -1));
+  const lastMonth = addDays(`${today.slice(0, 7)}-01`, -1).slice(0, 7);
+  // Independent checks, sent together.
+  const [[last], [lastSale], review, [run], [worked], [split], [sold]] = await Promise.all([
+    // The latest count, today's included, so a short tonight shows tonight.
+    db.select().from(cashClosing).where(lte(cashClosing.businessDay, today)).orderBy(desc(cashClosing.businessDay)).limit(1),
+    // The latest earlier day that took payments but was never counted, however long ago.
+    db.select({ day: payment.businessDay }).from(payment).where(lt(payment.businessDay, today)).orderBy(desc(payment.businessDay)).limit(1),
+    attendanceReview(db, { start: prev.start, end: today }, now),
+    db.select().from(payrollRun).where(eq(payrollRun.periodStart, prev.start)),
+    db.select({ id: attendance.id }).from(attendance).where(and(gte(attendance.clockIn, startOfManilaDay(prev.start)), lt(attendance.clockIn, startOfManilaDay(addDays(prev.end, 1))))).limit(1),
+    db.select({ status: profitAllocation.status }).from(profitAllocation).where(eq(profitAllocation.month, lastMonth)),
+    db.select({ id: order.id }).from(order).where(and(gte(order.businessDay, `${lastMonth}-01`), lt(order.businessDay, `${today.slice(0, 7)}-01`))).limit(1),
+  ]);
   if (last && last.difference !== 0)
     out.push({
       bad: last.difference < 0,
@@ -310,21 +320,15 @@ export async function ownerTodo(db: Db, now: Date) {
       detail: `Expected ${peso(last.expected)}, counted ${peso(last.counted)}`,
       href: '/admin/cash',
     });
-  // The latest earlier day that took payments but was never counted, however long ago.
-  const [lastSale] = await db.select({ day: payment.businessDay }).from(payment).where(lt(payment.businessDay, today)).orderBy(desc(payment.businessDay)).limit(1);
   if (lastSale && (!last || lastSale.day > last.businessDay))
     out.push({ bad: false, title: `Cash wasn’t closed on ${shortDay(lastSale.day)}`, detail: 'The next count covers every day since the last one, so a short can’t be traced to one day.', href: '/admin/cash' });
 
-  const prev = payPeriod(addDays(payPeriod(today).start, -1));
-  const review = await attendanceReview(db, { start: prev.start, end: today }, now);
   const missing = review.filter((r) => r.days.some((d) => d.missingClockOut));
   const missingCount = review.reduce((n, r) => n + r.days.filter((d) => d.missingClockOut).length, 0);
   if (missingCount)
     out.push({ bad: true, title: `${missingCount} missing clock-out${missingCount === 1 ? '' : 's'}`, detail: `${missing.map((r) => r.name).join(', ')} · fix before payroll`, href: '/admin/attendance' });
 
   const payDay = payDateOf(prev);
-  const [run] = await db.select().from(payrollRun).where(eq(payrollRun.periodStart, prev.start));
-  const [worked] = await db.select({ id: attendance.id }).from(attendance).where(and(gte(attendance.clockIn, startOfManilaDay(prev.start)), lt(attendance.clockIn, startOfManilaDay(addDays(prev.end, 1))))).limit(1);
   if (worked && run?.status !== 'paid' && daysBetween(today, payDay) <= 3)
     out.push({
       bad: today > payDay,
@@ -333,9 +337,6 @@ export async function ownerTodo(db: Db, now: Date) {
       href: '/admin/payroll',
     });
 
-  const lastMonth = addDays(`${today.slice(0, 7)}-01`, -1).slice(0, 7);
-  const [split] = await db.select({ status: profitAllocation.status }).from(profitAllocation).where(eq(profitAllocation.month, lastMonth));
-  const [sold] = await db.select({ id: order.id }).from(order).where(and(gte(order.businessDay, `${lastMonth}-01`), lt(order.businessDay, `${today.slice(0, 7)}-01`))).limit(1);
   if (sold && split?.status !== 'approved')
     out.push({ bad: false, title: `${monthName(lastMonth)}’s profit split isn’t approved`, detail: 'Approving it closes the month’s books.', href: '/admin/owners/profit' });
   return out;
