@@ -5,7 +5,7 @@ import { order } from '@/db/schema';
 import type { Db } from '@/db/types';
 import { nextNumber, numbersLeft, type NumberBlock } from '@/domain/numbers';
 import { error, type Actor, type CommandResult } from '@/domain/result';
-import { clockOut, deviceActor, enterPin, lockOwnerTools, noActiveStaff, shopOpen } from '@/modules/identity';
+import { CHECK_IN_EVERY_MS, clockOut, deviceActor, enterPin, lockOwnerTools, noActiveStaff, shopOpen } from '@/modules/identity';
 import { applyOne, OFFLINE_COMMANDS, type LocalSchema, type Snapshot, type SyncRequest, type SyncResponse, type WaitingChange } from '@/modules/sync';
 
 export type TabletLink = { now: () => Date; send: (req: SyncRequest) => Promise<SyncResponse> };
@@ -66,12 +66,12 @@ async function buildSchema(tx: Db, schema: LocalSchema) {
 const rows = async <T>(db: Db, q: ReturnType<typeof sql>) => ((await db.execute(q)) as unknown as { rows: T[] }).rows;
 
 /** Replaces the tablet's copy with a fresh download, inside the caller's transaction. */
-async function loadSnapshot(tx: Db, snap: Snapshot) {
-  const names = Object.keys(snap.tables);
+async function loadSnapshot(tx: Db, tables: NonNullable<Snapshot['tables']>) {
+  const names = Object.keys(tables);
   // Local command results go too: the waiting changes replayed next must run again, not hit their earlier result.
   await tx.execute(sql.raw(`truncate ${[...names, 'idempotency_key', 'change_history'].map((n) => `"${n}"`).join(', ')}`));
   for (const n of names)
-    if (snap.tables[n].length) await tx.execute(sql`insert into ${sql.identifier(n)} select * from json_populate_recordset(null::${sql.identifier(n)}, ${JSON.stringify(snap.tables[n])}::json)`);
+    if (tables[n].length) await tx.execute(sql`insert into ${sql.identifier(n)} select * from json_populate_recordset(null::${sql.identifier(n)}, ${JSON.stringify(tables[n])}::json)`);
   for (const n of SERIAL_TABLES) await tx.execute(sql.raw(`select setval(pg_get_serial_sequence('"${n}"', 'id'), coalesce((select max(id) from "${n}"), 0) + 1, false)`));
 }
 
@@ -167,15 +167,18 @@ export function createTablet(db: Db, link: TabletLink) {
         if (res.nextNumber > ((await getMeta<number>('nextNumber', tx)) ?? 1)) await setMeta('nextNumber', res.nextNumber, tx);
         if (res.done) await setMeta('lastSyncAt', link.now().toISOString(), tx);
         if (!res.snapshot) return;
+        await setMeta('downloadedAt', link.now().toISOString(), tx);
+        // Nothing changed at the shop since the last download, and the copy has nothing of its own: keep it.
+        if (!res.snapshot.tables) return;
         if (res.schema) {
           await buildSchema(tx, res.schema);
           await setMeta('schemaHash', res.schema.hash, tx);
         }
         const locks = await pinLocks(tx, link.now());
-        await loadSnapshot(tx, res.snapshot);
+        await loadSnapshot(tx, res.snapshot.tables);
         await restorePinLocks(tx, locks);
         await setMeta('deviceId', res.snapshot.deviceId, tx);
-        await setMeta('downloadedAt', link.now().toISOString(), tx);
+        await setMeta('snapshotHash', res.snapshot.hash, tx);
         for (const c of await waiting(tx)) await applyOne(tx, c);
       }),
     );
@@ -197,7 +200,9 @@ export function createTablet(db: Db, link: TabletLink) {
           const changes = all.slice(0, BATCH);
           const last = await getMeta<string>('downloadedAt');
           const want = download || changes.length > 0 || !last || link.now().getTime() - Date.parse(last) > DOWNLOAD_EVERY_MS;
-          const res = await link.send({ changes, remaining: all.length - changes.length, download: want, ...(await report()) });
+          // Only a copy with nothing of its own since its last download may keep it; anything sent needs the shop's result.
+          const snapshotHash = !download && changes.length === 0 ? await getMeta<string>('snapshotHash') : undefined;
+          const res = await link.send({ changes, remaining: all.length - changes.length, download: want, ...(await report()), ...(snapshotHash ? { snapshotHash } : {}) });
           problems += res.problems;
           await took(changes, res);
           // Done only with nothing waiting: work done during the round trip goes up in another one.
@@ -247,8 +252,16 @@ export function createTablet(db: Db, link: TabletLink) {
     };
   }
 
-  /** Nothing waiting and the shop closed: a check-in now would only keep the shop's database from sleeping. */
-  const idle = async () => !!(await deviceId()) && (await waiting()).length === 0 && (await shopOpen(db, link.now())) === false;
+  /**
+   * Nothing waiting, and the shop closed or a check-in went through less than CHECK_IN_EVERY_MS ago: a check-in now would
+   * only keep the shop's database from sleeping. A failed one is retried every tick, so a reconnect is noticed at once.
+   */
+  const idle = async () => {
+    if (!(await deviceId()) || (await waiting()).length > 0) return false;
+    const last = await getMeta<string>('lastSyncAt');
+    const now = link.now();
+    return (await shopOpen(db, now)) === false || (!!last && now.getTime() - Date.parse(last) < CHECK_IN_EVERY_MS);
+  };
 
   return { db, run, online, sync, status, actor, deviceId, idle };
 }
