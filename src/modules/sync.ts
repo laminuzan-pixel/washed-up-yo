@@ -169,17 +169,21 @@ async function checkClock(tx: Tx, deviceId: string, now: Date, tabletNow: Date) 
 /** Days of history the tablet keeps: enough for a pay period, the month so far and recent searches. */
 const HISTORY_DAYS = 40;
 
-/** Table name → its rows as Postgres JSON, ready for json_populate_recordset on the tablet. */
-export type Snapshot = { deviceId: string; tables: Record<string, unknown[]> };
+/**
+ * Table name → its rows as Postgres JSON, ready for json_populate_recordset on the tablet. `tables` is null when nothing
+ * changed since the download whose `hash` the tablet sent, so an idle tablet doesn't pull the whole copy again.
+ */
+export type Snapshot = { deviceId: string; hash: string; tables: Record<string, unknown[]> | null };
 
 const rowsOf = async <T>(q: Db | Tx, query: SQL) => ((await q.execute(query)) as unknown as { rows: T[] }).rows;
 
 /**
  * The tablet's copy: everything the counter reads, with history cut to the last HISTORY_DAYS (or back to the last cash
  * count, which the drawer is worked out from). Open orders, and orders with money moved in that time, come whatever their age.
- * shortcut: the whole copy on every sync (a few hundred KB for one shop); send only what changed if it grows past a few MB.
+ * Built in one query; with `known` equal to its hash only the hash leaves the database.
+ * shortcut: the whole copy whenever anything changed (a few hundred KB for one shop); send only what changed if it grows past a few MB.
  */
-export async function snapshot(db: Db, deviceId: string, now: Date): Promise<Snapshot> {
+export async function snapshot(db: Db, deviceId: string, now: Date, known?: string): Promise<Snapshot> {
   const today = manilaDay(now);
   const [last] = await rowsOf<{ day: string | null }>(db, sql`select max(business_day)::text as day from cash_closing where business_day <= ${today}`);
   const recent = addDays(today, -HISTORY_DAYS);
@@ -215,15 +219,19 @@ export async function snapshot(db: Db, deviceId: string, now: Date): Promise<Sna
     ['cash_closing', dated],
     ['attendance', sql`clock_in >= ${since} or clock_out is null`],
   ];
-  const tables: Snapshot['tables'] = {};
-  for (const [name, where] of pick) {
-    const [r] = await rowsOf<{ rows: unknown[] }>(
-      db,
-      sql`select coalesce(json_agg(t), '[]'::json) as rows from (select * from ${sql.identifier(name)} ${where ? sql`where ${where}` : sql``}) t`,
-    );
-    tables[name] = r.rows;
-  }
-  return { deviceId, tables };
+  const tables = sql.join(
+    pick.map(([name, where]) => sql`${name}::text, (select coalesce(json_agg(t), '[]'::json) from (select * from ${sql.identifier(name)} ${where ? sql`where ${where}` : sql``}) t)`),
+    sql`, `,
+  );
+  // Every check-in rewrites the device's own sync fields; they mustn't make an unchanged copy look new.
+  const [r] = await rowsOf<{ hash: string; tables: Snapshot['tables'] }>(
+    db,
+    sql`select hash, case when hash = ${known ?? ''} then null else j end as tables from (
+      select j, md5(((j::jsonb - 'shop_device') || jsonb_build_object('shop_device',
+        (select jsonb_agg(d - 'last_seen_at' - 'last_sync_at' - 'waiting_changes' - 'number_blocks') from jsonb_array_elements(j::jsonb -> 'shop_device') d)))::text) as hash
+      from (select json_build_object(${tables}) as j) s) x`,
+  );
+  return { deviceId, hash: r.hash, tables: r.tables };
 }
 
 // ── The sync endpoint ─────────────────────────────────────────────────────
@@ -232,7 +240,17 @@ export async function snapshot(db: Db, deviceId: string, now: Date): Promise<Sna
  * number, and at most one online-only command, run once everything before it has been applied. With nothing left to send
  * it gets fresh data when it asks (download), which it does after sending work, on Sync now, and every few minutes.
  */
-export type SyncRequest = { changes: WaitingChange[]; remaining: number; tabletNow: string; nextNumber: number; download?: boolean; schemaHash?: string; online?: WaitingChange };
+export type SyncRequest = {
+  changes: WaitingChange[];
+  remaining: number;
+  tabletNow: string;
+  nextNumber: number;
+  download?: boolean;
+  schemaHash?: string;
+  /** The hash of the tablet's last download; only sent when its copy has nothing of its own since. */
+  snapshotHash?: string;
+  online?: WaitingChange;
+};
 export type SyncResponse = Awaited<ReturnType<typeof handleSync>>;
 /** The schema as SQL statements, sent with a download when the tablet's copy is built from an older one. */
 export type LocalSchema = { hash: string; statements: string[] };
@@ -269,6 +287,7 @@ export function parseSyncRequest(body: unknown, deviceId: string): SyncRequest |
     nextNumber: b.nextNumber!,
     tabletNow: b.tabletNow,
     ...(typeof b.schemaHash === 'string' ? { schemaHash: b.schemaHash } : {}),
+    ...(typeof b.snapshotHash === 'string' ? { snapshotHash: b.snapshotHash } : {}),
     ...(b.download === false ? { download: false } : {}),
     ...(online ? { online } : {}),
   };
@@ -293,7 +312,8 @@ export async function handleSync(db: Db, deviceId: string, now: Date, req: SyncR
     numberBlocks,
     nextNumber,
     done,
-    snapshot: done && req.download !== false ? await snapshot(db, deviceId, now) : null,
+    // A copy built from an older schema is rebuilt, so it always gets the full download.
+    snapshot: done && req.download !== false ? await snapshot(db, deviceId, now, req.schemaHash === schema.hash ? req.snapshotHash : undefined) : null,
     schema: done && req.download !== false && req.schemaHash !== schema.hash ? schema : null,
   };
 }

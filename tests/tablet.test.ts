@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { localSchema } from '@/db/migrations';
 import { setOwnerPin } from '@/modules/identity';
 import { statusBoard } from '@/modules/orders';
-import { handleSync, type SyncRequest } from '@/modules/sync';
+import { handleSync, type SyncRequest, type SyncResponse } from '@/modules/sync';
 import { createTablet, prepareLocal } from '@/offline/tablet';
 import { counterShop } from './counter';
 import { dataOf, freshShop } from './harness';
@@ -12,12 +12,13 @@ import { dataOf, freshShop } from './harness';
 async function tabletFor(shop: Awaited<ReturnType<typeof counterShop>>) {
   const local = (await freshShop()).db;
   await prepareLocal(local);
-  const link = { online: true, during: null as null | (() => Promise<unknown>) };
+  const link = { online: true, during: null as null | (() => Promise<unknown>), last: null as null | SyncResponse };
   const tablet = createTablet(local, {
     now: () => shop.now(),
     send: async (req: SyncRequest) => {
       if (!link.online) throw new TypeError('Failed to fetch');
       const res = await handleSync(shop.db, shop.deviceId, shop.now(), req, localSchema());
+      link.last = res;
       await link.during?.();
       return res;
     },
@@ -104,12 +105,40 @@ describe('the shop device’s own copy', () => {
     expect(await onBoard()).toEqual(['Maria', 'Ana']);
   });
 
-  it('skips its check-in after closing unless work is waiting, so the shop’s database can sleep', async () => {
+  it('keeps its copy when nothing changed at the shop since its last download, without pulling it again', async () => {
     const shop = await counterShop();
-    const { tablet } = await tabletFor(shop);
+    const { tablet, local, link } = await tabletFor(shop);
+    await tablet.sync();
+    const onBoard = async () => (await statusBoard(local, shop.now())).received.map((c) => c.customerName);
+
+    shop.tick(11 * 60);
+    await tablet.sync();
+    expect(link.last?.snapshot).toMatchObject({ tables: null });
+
+    dataOf(await shop.order('Maria', { Regular: 5 }));
+    shop.tick(11 * 60);
+    await tablet.sync();
+    expect(link.last?.snapshot?.tables).not.toBeNull();
+    expect(await onBoard()).toEqual(['Maria']);
+
+    // Its own work always gets the shop's result back, even if the shop's copy came out the same.
+    dataOf(await tablet.run('enterPin', { person: vangieRef(shop), pin: '1111' }));
+    await tablet.sync();
+    expect(link.last?.snapshot?.tables).not.toBeNull();
+  });
+
+  it('checks in every 15 minutes while open and not after closing, unless work is waiting, so the shop’s database can sleep', async () => {
+    const shop = await counterShop();
+    const { tablet, link } = await tabletFor(shop);
     expect(await tablet.idle()).toBe(false); // not set up yet
     await tablet.sync();
-    expect(await tablet.idle()).toBe(false); // 09:00, Vangie's shift is 08:00–17:00
+    expect(await tablet.idle()).toBe(true); // 09:00, Vangie's shift is 08:00–17:00, and it just checked in
+    shop.tick(15 * 60);
+    expect(await tablet.idle()).toBe(false);
+    link.online = false;
+    await tablet.sync();
+    expect(await tablet.idle()).toBe(false); // a failed check-in is tried again at the next tick
+    link.online = true;
     dataOf(await tablet.run('enterPin', { person: vangieRef(shop), pin: '1111' }));
     shop.tick(11 * 60 * 60);
     expect(await tablet.idle()).toBe(false); // 20:00, but her sign-in still waits to go up

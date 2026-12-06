@@ -86,9 +86,10 @@ export type TabletStatus = Awaited<ReturnType<Tablet['status']>> & { online: boo
 const StatusContext = createContext<{ status: TabletStatus | null; sync: () => void }>({ status: null, sync: () => {} });
 export const useTabletStatus = () => useContext(StatusContext);
 
+/** How often the tablet considers a check-in; it skips the ones idle() says aren't needed. */
 const EVERY_MS = 60_000;
 
-/** Keeps the copy in sync: at start, every minute while the shop is open, when the connection comes back, and after every change. */
+/** Keeps the copy in sync: at start, every 15 minutes while the shop is open (every minute while work waits), when the connection comes back, and after every change. */
 export function TabletProvider({ children }: { children: React.ReactNode }) {
   const [status, setStatus] = useState<Awaited<ReturnType<Tablet['status']>> | null>(null);
   const [online, setOnline] = useState<boolean | null>(null);
@@ -110,7 +111,7 @@ export function TabletProvider({ children }: { children: React.ReactNode }) {
       setDisconnected(!r.ok && r.error === 'This tablet was disconnected');
     };
     const offline = () => setOnline(false);
-    // Outside shop hours the minute check-in is skipped, so the shop's database can sleep; a change or Sync now still syncs.
+    // Skipped after hours and between the 15-minute check-ins, so the shop’s database can sleep; a change or Sync now still syncs.
     const tick = async () => {
       if (!(await (await tablet()).idle())) void syncNow();
     };

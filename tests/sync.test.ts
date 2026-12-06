@@ -256,12 +256,12 @@ describe('resolving sync problems', () => {
 });
 
 describe('the offline banner in admin', () => {
-  it('shows when the tablet hasn’t checked in for over 5 minutes during the staff’s shift hours', async () => {
+  it('shows when the tablet hasn’t checked in for over 20 minutes during the staff’s shift hours', async () => {
     const shop = await counterShop();
     await checkIn(shop.db, shop.deviceId, new Date('2026-11-14T09:00:00+08:00'), { tabletNow: '2026-11-14T01:00:00.000Z', waiting: 2, nextNumber: 1 });
 
-    expect(await tabletOffline(shop.db, new Date('2026-11-14T09:04:00+08:00'))).toBeNull();
-    expect(await tabletOffline(shop.db, new Date('2026-11-14T09:10:00+08:00'))).toEqual({ since: new Date('2026-11-14T09:00:00+08:00'), waiting: 2 });
+    expect(await tabletOffline(shop.db, new Date('2026-11-14T09:19:00+08:00'))).toBeNull();
+    expect(await tabletOffline(shop.db, new Date('2026-11-14T09:25:00+08:00'))).toEqual({ since: new Date('2026-11-14T09:00:00+08:00'), waiting: 2 });
     // Vangie's shift is 08:00–17:00: after closing the tablet is simply off.
     expect(await tabletOffline(shop.db, new Date('2026-11-14T20:00:00+08:00'))).toBeNull();
   });
