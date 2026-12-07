@@ -2,6 +2,8 @@
 // internet. Its data lives in the page's own database (IndexedDB), not here. Sync requests (/api) always go to the network.
 // shortcut: files from older builds stay in the cache until the browser clears it; bump CACHE if it ever grows too big.
 const CACHE = 'counter-v1';
+// Weak signal: past this, the counter opens from its kept copy rather than wait for the browser to give up.
+const SLOW_MS = 4000;
 
 self.addEventListener('install', (event) => {
   self.skipWaiting();
@@ -30,13 +32,14 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(req.url);
   if (req.method !== 'GET' || url.origin !== self.location.origin || url.pathname.startsWith('/api/')) return;
 
-  // The counter page, whatever screen its query asks for: fresh when online, the kept copy when not.
+  // The counter page, whatever screen its query asks for: fresh when online, the kept copy when not, or when the
+  // network is too slow to answer in SLOW_MS (with no kept copy yet it waits for the network).
   if (req.mode === 'navigate' && url.pathname === '/counter') {
-    event.respondWith(
-      fetch(req)
-        .then((res) => keep('/counter', res))
-        .catch(() => caches.match('/counter').then((hit) => hit || Response.error())),
-    );
+    const fresh = fetch(req).then((res) => keep('/counter', res));
+    const slow = new Promise((resolve) => setTimeout(resolve, SLOW_MS)).then(() => caches.match('/counter')).then((hit) => hit || fresh);
+    // A slow answer that arrives after the kept copy was shown still refreshes it for next time.
+    event.waitUntil(fresh.catch(() => undefined));
+    event.respondWith(Promise.race([fresh, slow]).catch(() => caches.match('/counter').then((hit) => hit || Response.error())));
     return;
   }
 
