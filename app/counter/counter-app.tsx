@@ -18,7 +18,15 @@ export function CounterApp({ view }: { view?: string }) {
 }
 
 function Gate({ view }: { view?: string }) {
-  const { status, sync } = useTabletStatus();
+  const { status, sync, elsewhere } = useTabletStatus();
+  // Two windows on one copy would erase each other's work, so this one waits and opens once the other closes.
+  if (elsewhere)
+    return (
+      <main className="grid min-h-dvh content-center justify-items-center gap-4 p-6 text-center">
+        <h1 className="font-display text-[30px] font-semibold">The counter is open in another window</h1>
+        <p className="max-w-md text-ink-muted">Close it there and the counter opens here. Nothing saved on the tablet was lost.</p>
+      </main>
+    );
   // Opening the tablet's copy takes a moment (longer on a cold start): show the screen's shape, not a blank page.
   if (!status)
     return <ScreenSkeleton view={view} />;

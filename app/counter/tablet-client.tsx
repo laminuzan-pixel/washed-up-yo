@@ -20,6 +20,7 @@ export function tablet(): Promise<Tablet> {
       import('@/db/schema'),
       import('@/offline/tablet'),
     ]);
+    await holdCounter();
     const client = new PGlite('idb://wuy-counter');
     await client.waitReady;
     const db = drizzle(client, { schema }) as unknown as Db;
@@ -27,6 +28,23 @@ export function tablet(): Promise<Tablet> {
     return createTablet(db, { now: () => new Date(), send });
   })();
   return opening;
+}
+
+/** Told when this window starts and stops waiting for another window to close the counter. */
+const blocked = new Set<(waiting: boolean) => void>();
+
+/**
+ * Waits until no other window (the installed app, a browser tab) has the counter open. Each window keeps the copy in
+ * memory and writes all of it back to IndexedDB, so two at once would erase each other's unsynced work.
+ * shortcut: no guard where Web Locks are missing (plain http, not the shop tablet); add one if the counter runs there.
+ */
+async function holdCounter() {
+  if (!navigator.locks) return;
+  const { held } = await navigator.locks.query();
+  if (held?.some((l) => l.name === 'wuy-counter')) blocked.forEach((l) => l(true));
+  // Kept until this window closes, which hands the counter to a window waiting for it.
+  await new Promise<void>((got) => void navigator.locks.request('wuy-counter', () => (got(), new Promise<never>(() => {}))));
+  blocked.forEach((l) => l(false));
 }
 
 /** Thrown when the shop says this browser is no longer the shop device. */
@@ -83,7 +101,7 @@ export async function runOnline<T = unknown>(command: string, input: object): Pr
 // ── Screens ───────────────────────────────────────────────────────────────
 export type TabletStatus = Awaited<ReturnType<Tablet['status']>> & { online: boolean | null; disconnected: boolean; syncing: boolean };
 
-const StatusContext = createContext<{ status: TabletStatus | null; sync: () => void }>({ status: null, sync: () => {} });
+const StatusContext = createContext<{ status: TabletStatus | null; sync: () => void; elsewhere: boolean }>({ status: null, sync: () => {}, elsewhere: false });
 export const useTabletStatus = () => useContext(StatusContext);
 
 /** How often the tablet considers a check-in; it skips the ones idle() says aren't needed. */
@@ -95,6 +113,7 @@ export function TabletProvider({ children }: { children: React.ReactNode }) {
   const [online, setOnline] = useState<boolean | null>(null);
   const [disconnected, setDisconnected] = useState(false);
   const [syncing, setSyncing] = useState(false);
+  const [elsewhere, setElsewhere] = useState(false);
 
   const refresh = useCallback(async () => setStatus(await (await tablet()).status()), []);
 
@@ -117,6 +136,7 @@ export function TabletProvider({ children }: { children: React.ReactNode }) {
     };
     listeners.add(refresh);
     results.add(heard);
+    blocked.add(setElsewhere);
     void refresh().then(sync);
     const timer = setInterval(tick, EVERY_MS);
     window.addEventListener('online', sync);
@@ -127,13 +147,14 @@ export function TabletProvider({ children }: { children: React.ReactNode }) {
     return () => {
       listeners.delete(refresh);
       results.delete(heard);
+      blocked.delete(setElsewhere);
       clearInterval(timer);
       window.removeEventListener('online', sync);
       window.removeEventListener('offline', offline);
     };
   }, [refresh, sync]);
 
-  return <StatusContext.Provider value={{ status: status && { ...status, online, disconnected, syncing }, sync }}>{children}</StatusContext.Provider>;
+  return <StatusContext.Provider value={{ status: status && { ...status, online, disconnected, syncing }, sync, elsewhere }}>{children}</StatusContext.Provider>;
 }
 
 /**
