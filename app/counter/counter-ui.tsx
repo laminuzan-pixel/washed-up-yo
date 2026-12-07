@@ -52,9 +52,12 @@ export function Overlay({
   onClose,
   onKey,
   inert,
+  exitKey,
   children,
 }: {
   name: string;
+  /** Overlays sharing it swap in place instead of one sliding out while the other slides in. */
+  exitKey?: string;
   role?: 'dialog' | 'alertdialog';
   className: string;
   onClose: () => void;
@@ -67,7 +70,7 @@ export function Overlay({
   const opener = useRef<Element | null>(null);
   const settled = useSettled('open');
   const downOnScrim = useRef(false);
-  const exit = useExit(name, ref);
+  const exit = useExit(exitKey ?? name, ref);
   useEffect(() => {
     opener.current ??= document.activeElement;
     return () => {

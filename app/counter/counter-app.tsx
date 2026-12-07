@@ -69,7 +69,7 @@ function Gate({ view }: { view?: string }) {
   // The screens fill what the sync bar leaves: they size themselves by --counter-h instead of the whole viewport.
   return (
     // data-waiting tells end-to-end tests when the tablet has handed everything to the shop.
-    <div data-waiting={status.waiting} className="flex h-dvh flex-col print:block print:h-auto">
+    <div data-counter data-waiting={status.waiting} className="flex h-dvh flex-col print:block print:h-auto">
       <SyncBar />
       <div className="min-h-0 flex-1 overflow-y-auto [--counter-h:100%] print:overflow-visible">
         <Suspense fallback={<BoardSkeleton />}>

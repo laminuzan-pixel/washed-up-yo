@@ -23,6 +23,7 @@ import { IntakeBar, label, primary, secondary, type AtCounter } from './new/inta
 import { NewOrderFlow } from './new/new-order-flow';
 import { atCounter } from './new/person';
 import { OrderSheet } from './order-sheet';
+import { SheetSkeleton } from './sheet';
 import { PeoplePicker, PeopleSkeleton } from './people/people-picker';
 import { PrintSlip } from './receipt/print-slip';
 import { ReceiptView } from './receipt/[id]/receipt-view';
@@ -65,10 +66,9 @@ function BoardScreen({ q, order }: { q: string; order: string }) {
   const r = useCounter(
     async ({ db, now, actor }) => {
       const today = manilaDay(now);
-      const [board, found, open, addOn, categories, expenses, closedToday, person] = await Promise.all([
+      const [board, found, addOn, categories, expenses, closedToday, person] = await Promise.all([
         statusBoard(db, now),
         q ? searchOrders(db, q) : null,
-        order ? getOrder(db, order) : null,
         getAddOnSettings(db),
         listCategories(db),
         // Staff see the drawer's expenses only; what an owner paid personally is theirs.
@@ -76,13 +76,17 @@ function BoardScreen({ q, order }: { q: string; order: string }) {
         isClosed(db, today),
         atCounter({ db, now, actor }),
       ]);
-      return { board, found, open, addOn, categories, expenses, closedToday, person, today };
+      return { board, found, addOn, categories, expenses, closedToday, person, today };
     },
-    [q, order],
+    [q],
   );
+  // Read apart from the board, so a tapped card's sheet opens at once and the board doesn't reload under it.
+  const read = useLocal(async (db) => (order ? { id: order, o: await getOrder(db, order) } : null), [order]);
   if (!r) return <BoardSkeleton />;
   const { data, ctx } = r;
-  const { board, found, open, addOn, categories, expenses, closedToday, person, today } = data;
+  const { board, found, addOn, categories, expenses, closedToday, person, today } = data;
+  // undefined while the tapped order is still being read (the last read was another order's), null when it isn't there.
+  const open = read?.id === order ? read.o : undefined;
   const me = actorRef(ctx.actor);
   // Staff record shop-cash expenses only; an owner at the counter can also record one they paid personally.
   const payers = [{ value: 'shop:cash', label: 'Shop cash' }, ...(ctx.actor.kind === 'owner' ? [{ value: me, label: 'Me, personally' }] : [])];
@@ -120,13 +124,14 @@ function BoardScreen({ q, order }: { q: string; order: string }) {
       cards={{ received: board.received.map(toCard), washing: board.washing.map(toCard), ready: board.ready.map(toCard), collected: board.collected.map(toCard) }}
       results={found?.map(toCard) ?? null}
       q={q}
-      notFound={!!order && !open}
       categories={categories}
       payers={payers}
       expenses={expenses}
       closedToday={closedToday}
       sheet={
-        open && (
+        !order ? null : !open ? (
+          <SheetSkeleton missing={open === null} onClose={() => go(closeHref, { scroll: false })} />
+        ) : (
           <OrderSheet
             key={open.id}
             order={open}

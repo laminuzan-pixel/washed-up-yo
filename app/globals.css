@@ -51,6 +51,8 @@
 @custom-variant narrow (@media (width < 900px));
 /* The Counter board is on screen. The app-wide toasts take its look then. */
 @custom-variant board (&:where(body:has([data-board]) *));
+/* Any counter screen is on screen: its own sync bar says when the tablet is offline. */
+@custom-variant counter (&:where(body:has([data-counter]) *));
 
 :root {
   color-scheme: light;
