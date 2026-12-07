@@ -60,7 +60,8 @@ export function FeedbackProvider({ children }: { children: React.ReactNode }) {
   return (
     <FeedbackContext.Provider value={{ toast, network }}>
       {(offline || retries.length > 0) && (
-        <div ref={banner} role="alert" className="no-print sticky top-0 z-50 grid grid-rows-[1fr] bg-amber-300 text-amber-950 enter-grow">
+        // The counter works offline and says so in its own bar; this one would sit over its order sheet.
+        <div ref={banner} role="alert" className={`no-print sticky top-0 z-50 ${retries.length ? '' : 'counter:hidden'} grid grid-rows-[1fr] bg-amber-300 text-amber-950 enter-grow`}>
           <div className="flex min-h-0 flex-wrap items-center gap-3 overflow-clip px-4 py-3">
           <p className="flex-1 font-semibold">
             {offline ? 'You’re offline.' : retries.length > 1 ? `${retries.length} saves didn’t reach the server.` : 'The last save didn’t reach the server.'}{' '}
