@@ -14,7 +14,7 @@ import { advanceAction, undoAction } from './actions';
 import { CloseCashDialog } from './close-cash-dialog';
 import { barItem, newOrder, showScrollbar, useSettled, whenSettled } from './counter-ui';
 import { ExpenseDialog, type Category, type Payer, type TodayExpense } from './expense-dialog';
-import { barButton, choiceOn, input, Problem, ring, WhoLabel, type AtCounter } from './new/intake-ui';
+import { barButton, choiceOn, input, ring, WhoLabel, type AtCounter } from './new/intake-ui';
 
 export type BoardCard = Pick<OrderCard, 'id' | 'number' | 'status' | 'customerName' | 'load' | 'total' | 'due' | 'paymentStatus'> & {
   /** "26 days", "9:12 AM", or the status in search results. */
@@ -65,7 +65,6 @@ export function CounterBoard({
   cards,
   results,
   q,
-  notFound,
   categories,
   payers,
   expenses,
@@ -78,7 +77,6 @@ export function CounterBoard({
   cards: Record<Stage | 'collected', BoardCard[]>;
   results: BoardCard[] | null;
   q: string;
-  notFound: boolean;
   categories: Category[];
   payers: Payer[];
   expenses: TodayExpense[];
@@ -182,7 +180,6 @@ export function CounterBoard({
         </header>
 
         <main className={body}>
-          {notFound && <Problem text="That order wasn’t found." />}
           <div role="group" aria-label="Order status" className={tabs}>
             {STAGES.map(([key, title]) => {
               const on = !single && stage === key;
