@@ -20,6 +20,7 @@ export function tablet(): Promise<Tablet> {
       import('@/db/schema'),
       import('@/offline/tablet'),
     ]);
+    await holdCounter();
     const client = new PGlite('idb://wuy-counter');
     await client.waitReady;
     const db = drizzle(client, { schema }) as unknown as Db;
@@ -29,11 +30,37 @@ export function tablet(): Promise<Tablet> {
   return opening;
 }
 
+/** Told when this window starts and stops waiting for another window to close the counter. */
+const blocked = new Set<(waiting: boolean) => void>();
+
+/**
+ * Waits until no other window (the installed app, a browser tab) has the counter open. Each window keeps the copy in
+ * memory and writes all of it back to IndexedDB, so two at once would erase each other's unsynced work.
+ * shortcut: no guard where Web Locks are missing (plain http, not the shop tablet); add one if the counter runs there.
+ */
+async function holdCounter() {
+  if (!navigator.locks) return;
+  const { held } = await navigator.locks.query();
+  if (held?.some((l) => l.name === 'wuy-counter')) blocked.forEach((l) => l(true));
+  // Kept until this window closes, which hands the counter to a window waiting for it.
+  await new Promise<void>((got) => void navigator.locks.request('wuy-counter', () => (got(), new Promise<never>(() => {}))));
+  blocked.forEach((l) => l(false));
+}
+
 /** Thrown when the shop says this browser is no longer the shop device. */
 export class Disconnected extends Error {}
 
+/** Wi-Fi that's connected with no internet behind it can hang a request for minutes; give up and count it as offline. */
+const SEND_TIMEOUT_MS = 60_000;
+
 async function send(req: SyncRequest): Promise<SyncResponse> {
-  const r = await fetch('/api/counter/sync', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(req), cache: 'no-store' });
+  const r = await fetch('/api/counter/sync', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(req),
+    cache: 'no-store',
+    signal: AbortSignal.timeout(SEND_TIMEOUT_MS),
+  });
   if (r.status === 401) throw new Disconnected('This tablet was disconnected');
   if (!r.ok) throw new Error(`The shop answered ${r.status}`);
   return r.json();
@@ -83,7 +110,7 @@ export async function runOnline<T = unknown>(command: string, input: object): Pr
 // ── Screens ───────────────────────────────────────────────────────────────
 export type TabletStatus = Awaited<ReturnType<Tablet['status']>> & { online: boolean | null; disconnected: boolean; syncing: boolean };
 
-const StatusContext = createContext<{ status: TabletStatus | null; sync: () => void }>({ status: null, sync: () => {} });
+const StatusContext = createContext<{ status: TabletStatus | null; sync: () => void; elsewhere: boolean }>({ status: null, sync: () => {}, elsewhere: false });
 export const useTabletStatus = () => useContext(StatusContext);
 
 /** How often the tablet considers a check-in; it skips the ones idle() says aren't needed. */
@@ -95,6 +122,7 @@ export function TabletProvider({ children }: { children: React.ReactNode }) {
   const [online, setOnline] = useState<boolean | null>(null);
   const [disconnected, setDisconnected] = useState(false);
   const [syncing, setSyncing] = useState(false);
+  const [elsewhere, setElsewhere] = useState(false);
 
   const refresh = useCallback(async () => setStatus(await (await tablet()).status()), []);
 
@@ -117,23 +145,29 @@ export function TabletProvider({ children }: { children: React.ReactNode }) {
     };
     listeners.add(refresh);
     results.add(heard);
+    blocked.add(setElsewhere);
     void refresh().then(sync);
     const timer = setInterval(tick, EVERY_MS);
     window.addEventListener('online', sync);
     window.addEventListener('offline', offline);
-    if ('serviceWorker' in navigator && process.env.NODE_ENV === 'production') void navigator.serviceWorker.register('/sw.js', { scope: '/' });
+    if ('serviceWorker' in navigator && process.env.NODE_ENV === 'production') {
+      void navigator.serviceWorker.register('/sw.js', { scope: '/' });
+      // Once the copy is open (PGlite's files have loaded), the worker keeps what loaded before it took over.
+      void Promise.all([navigator.serviceWorker.ready, tablet()]).then(([sw]) => sw.active?.postMessage({ keep: performance.getEntriesByType('resource').map((e) => e.name) }));
+    }
     // Days of offline work live in IndexedDB; ask the browser never to clear it to make room.
     void navigator.storage?.persist?.();
     return () => {
       listeners.delete(refresh);
       results.delete(heard);
+      blocked.delete(setElsewhere);
       clearInterval(timer);
       window.removeEventListener('online', sync);
       window.removeEventListener('offline', offline);
     };
   }, [refresh, sync]);
 
-  return <StatusContext.Provider value={{ status: status && { ...status, online, disconnected, syncing }, sync }}>{children}</StatusContext.Provider>;
+  return <StatusContext.Provider value={{ status: status && { ...status, online, disconnected, syncing }, sync, elsewhere }}>{children}</StatusContext.Provider>;
 }
 
 /**
