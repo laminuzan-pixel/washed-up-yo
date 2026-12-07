@@ -51,3 +51,13 @@ self.addEventListener('fetch', (event) => {
     event.respondWith(caches.match(req).then((hit) => hit || fetch(req).then((res) => keep(req, res))));
   }
 });
+
+// Files the page loaded before this worker took over (all of them, on the very first visit) never passed through it:
+// the page lists them once the worker is ready, so the counter can open offline from the start.
+self.addEventListener('message', (event) => {
+  const urls = (Array.isArray(event.data?.keep) ? event.data.keep : [])
+    .filter((u) => typeof u === 'string')
+    .map((u) => new URL(u, self.location.origin))
+    .filter((u) => u.origin === self.location.origin && u.pathname.startsWith('/_next/static/'));
+  event.waitUntil(caches.open(CACHE).then((c) => Promise.all(urls.map((u) => c.match(u).then((hit) => hit || c.add(u))))).catch(() => undefined));
+});

@@ -150,7 +150,11 @@ export function TabletProvider({ children }: { children: React.ReactNode }) {
     const timer = setInterval(tick, EVERY_MS);
     window.addEventListener('online', sync);
     window.addEventListener('offline', offline);
-    if ('serviceWorker' in navigator && process.env.NODE_ENV === 'production') void navigator.serviceWorker.register('/sw.js', { scope: '/' });
+    if ('serviceWorker' in navigator && process.env.NODE_ENV === 'production') {
+      void navigator.serviceWorker.register('/sw.js', { scope: '/' });
+      // Once the copy is open (PGlite's files have loaded), the worker keeps what loaded before it took over.
+      void Promise.all([navigator.serviceWorker.ready, tablet()]).then(([sw]) => sw.active?.postMessage({ keep: performance.getEntriesByType('resource').map((e) => e.name) }));
+    }
     // Days of offline work live in IndexedDB; ask the browser never to clear it to make room.
     void navigator.storage?.persist?.();
     return () => {
