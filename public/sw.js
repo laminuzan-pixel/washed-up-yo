@@ -24,6 +24,9 @@ const keep = (request, response) => {
     const copy = response.clone();
     caches.open(CACHE).then((c) => c.put(request, copy));
   }
+  // The shop's server or database down is no better than no internet: the kept copy if there is one. Redirects (a
+  // disconnected tablet sent to sign in) and other answers still go through.
+  if (response.status >= 500) return caches.match(request).then((hit) => hit || response);
   return response;
 };
 
