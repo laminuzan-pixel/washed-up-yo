@@ -50,8 +50,17 @@ async function holdCounter() {
 /** Thrown when the shop says this browser is no longer the shop device. */
 export class Disconnected extends Error {}
 
+/** Wi-Fi that's connected with no internet behind it can hang a request for minutes; give up and count it as offline. */
+const SEND_TIMEOUT_MS = 60_000;
+
 async function send(req: SyncRequest): Promise<SyncResponse> {
-  const r = await fetch('/api/counter/sync', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(req), cache: 'no-store' });
+  const r = await fetch('/api/counter/sync', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(req),
+    cache: 'no-store',
+    signal: AbortSignal.timeout(SEND_TIMEOUT_MS),
+  });
   if (r.status === 401) throw new Disconnected('This tablet was disconnected');
   if (!r.ok) throw new Error(`The shop answered ${r.status}`);
   return r.json();
