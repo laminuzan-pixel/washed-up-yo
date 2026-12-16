@@ -11,6 +11,7 @@ import {
   addShiftAction,
   addStaffAction,
   adjustAdvanceAction,
+  approveAllOvertimeAction,
   approveOvertimeAction,
   approvePayrollAction,
   correctAttendanceAction,
@@ -174,6 +175,34 @@ export function ApproveOvertime({ attendanceId, minutes, label }: { attendanceId
     >
       Approve {label}
     </button>
+  );
+}
+
+/** Every overtime still waiting in the period, in one go, after a confirm. */
+export function ApproveAllOvertime({ items, label }: { items: { attendanceId: string; minutes: number }[]; label: string }) {
+  const router = useRouter();
+  const [asking, setAsking] = useState(false);
+  const { run, pending } = useCommand(approveAllOvertimeAction);
+  return (
+    <>
+      <button type="button" className={s.btn} onClick={() => setAsking(true)}>
+        Approve all overtime
+      </button>
+      {asking && (
+        <ConfirmDialog
+          title="Approve all overtime?"
+          detail={`${items.length} ${items.length === 1 ? 'shift' : 'shifts'}, ${label} in all, will count as overtime in payroll. You can still change one with Correct.`}
+          confirmLabel="Approve all"
+          pending={pending}
+          onCancel={() => setAsking(false)}
+          onConfirm={async () => {
+            await run({ items });
+            setAsking(false);
+            router.refresh();
+          }}
+        />
+      )}
+    </>
   );
 }
 

@@ -3,7 +3,7 @@ import { and, asc, eq, gte, lt } from 'drizzle-orm';
 import { attendance, staff } from '@/db/schema';
 import type { Db, Tx } from '@/db/types';
 import { runWrite, type Ctx } from '@/db/write';
-import { actorRef, error, ownerOnly, success } from '@/domain/result';
+import { actorRef, error, ownerOnly, success, warning } from '@/domain/result';
 import { addDays, manilaDay, manilaTime, startOfManilaDay } from '@/domain/time';
 import { recordChange } from './history';
 import { personNames } from './identity';
@@ -178,4 +178,17 @@ export async function approveOvertime(ctx: Ctx, input: { attendanceId: string; m
     if (settled) return settled;
     return success(null, input.minutes ? `${input.minutes} minutes of overtime approved for ${s.name}` : `Overtime cleared for ${s.name}`);
   });
+}
+
+/** Approves each shift as the owner saw it listed. One that can't be approved doesn't hold back the rest. */
+export async function approveOvertimes(ctx: Ctx, items: { attendanceId: string; minutes: number }[]) {
+  const refused: string[] = [];
+  for (const item of items) {
+    const r = await approveOvertime(ctx, item);
+    if (r.kind === 'error') refused.push(r.title);
+  }
+  const approved = items.length - refused.length;
+  if (!approved && refused.length) return error(refused[0]);
+  const title = `Overtime approved for ${approved} ${approved === 1 ? 'shift' : 'shifts'}`;
+  return refused.length ? warning(null, title, `${refused.length} not approved: ${[...new Set(refused)].join('. ')}`) : success(null, title);
 }
