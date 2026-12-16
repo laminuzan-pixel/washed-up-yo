@@ -15,7 +15,7 @@ import { editExpense, recordExpense, removeExpense, saveCategory, type ExpenseFi
 import { recordAdjustment, recordRemittance, recountCash, setGcashOwner, type AdjustTarget } from '@/modules/cash';
 import type { ExpenseGroup } from '@/db/schema';
 import { adjustCustomerBalance, correctCustomerBalance, mergeCustomers } from '@/modules/customers';
-import { addShift, approveOvertime, correctAttendance } from '@/modules/attendance';
+import { addShift, approveOvertime, approveOvertimes, correctAttendance } from '@/modules/attendance';
 import { adjustAdvanceBalance, approvePayroll, generatePayroll, giveAdvance, payPayroll, updatePayrollLine } from '@/modules/payroll';
 import { approveProfitAllocation, recordProfitPayout, runProfitAllocation, setProfitShares } from '@/modules/owners';
 import { resolveSyncProblem } from '@/modules/sync';
@@ -203,6 +203,12 @@ export async function addShiftAction(input: { staffId: string; clockIn: string; 
 
 export async function approveOvertimeAction(input: { attendanceId: string; minutes: number }) {
   const r = await approveOvertime(await requireOwner(), input);
+  revalidatePath('/admin', 'layout');
+  return r;
+}
+
+export async function approveAllOvertimeAction(input: { items: { attendanceId: string; minutes: number }[] }) {
+  const r = await approveOvertimes(await requireOwner(), input.items);
   revalidatePath('/admin', 'layout');
   return r;
 }

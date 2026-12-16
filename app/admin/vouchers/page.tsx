@@ -8,12 +8,13 @@ import { SingleUseForm, VoucherForm, VoucherSwitch } from '../settings/setup-for
 import { count, Dialog, s, SetupPage, u } from '../settings/setup-ui';
 
 const PATH = '/admin/vouchers';
-type V = Awaited<ReturnType<typeof listVouchers>>[number];
+type V = Awaited<ReturnType<typeof listVouchers>>[number] & { ended: boolean };
 const isSingle = (v: V) => v.code.startsWith('ONE-') && v.useLimit === 1;
 const SHOW = {
   all: ['Everything', () => true],
-  on: ['On', (v: V) => v.active],
+  on: ['On', (v: V) => v.active && !v.ended],
   off: ['Off', (v: V) => !v.active],
+  ended: ['Ended', (v: V) => v.active && v.ended],
   single: ['Single-use', isSingle],
 } as const satisfies Record<string, readonly [string, (v: V) => boolean]>;
 
@@ -22,7 +23,9 @@ export default async function VouchersPage({ searchParams }: { searchParams: Pro
   const { db, now } = await requireOwner();
   const q = await searchParams;
   const today = manilaDay(now);
-  const all = (await listVouchers(db, { from: `${today.slice(0, 7)}-01`, to: today })).sort((a, b) => Number(b.active) - Number(a.active) || b.uses - a.uses || a.code.localeCompare(b.code));
+  const all = (await listVouchers(db, { from: `${today.slice(0, 7)}-01`, to: today }))
+    .map((v) => ({ ...v, ended: !!v.endsOn && v.endsOn < today }))
+    .sort((a, b) => Number(b.active) - Number(a.active) || b.uses - a.uses || a.code.localeCompare(b.code));
   const show = (q.show && q.show in SHOW ? q.show : 'all') as keyof typeof SHOW;
   const vouchers = all.filter(SHOW[show][1]);
   const here = hrefWith(PATH, { show: show === 'all' ? undefined : show });
@@ -35,7 +38,7 @@ export default async function VouchersPage({ searchParams }: { searchParams: Pro
       v.minimumServices ? `min ${peso(v.minimumServices)} services` : '',
       v.oncePerCustomer ? 'once per customer' : '',
       v.useLimit ? `${count(v.useLimit, 'use')} total` : '',
-      v.endsOn ? `${v.endsOn < today ? 'ended' : 'until'} ${shortDay(v.endsOn)}` : '',
+      v.endsOn ? `${v.ended ? 'ended' : 'until'} ${shortDay(v.endsOn)}` : '',
     ]
       .filter(Boolean)
       .join(' · ') || 'No limits';
@@ -57,7 +60,7 @@ export default async function VouchersPage({ searchParams }: { searchParams: Pro
     >
       <section className={s.card} aria-label="Vouchers">
         <div className={s.totals}>
-          <Total label="Vouchers on" value={String(all.filter((v) => v.active).length)} note={`${all.filter((v) => v.active && isSingle(v)).length} single-use`} />
+          <Total label="Vouchers on" value={String(all.filter(SHOW.on[1]).length)} note={`${all.filter((v) => SHOW.on[1](v) && isSingle(v)).length} single-use`} />
           <Total label="Used this month" value={String(usedIn)} note={`on ${count(usedIn, 'order')}`} />
           <Total label="Given this month" value={peso(all.reduce((n, v) => n + v.givenIn, 0))} note="off services, never the add-on fee" />
         </div>
@@ -92,7 +95,7 @@ export default async function VouchersPage({ searchParams }: { searchParams: Pro
               </span>
               <span className={u.vGiven}>{peso(v.given)}</span>
               <span className={u.vStatus}>
-                <span className={`${s.pill} ${v.active ? s.pillOk : ''}`}>{v.active ? 'On' : 'Off'}</span>
+                <span className={`${s.pill} ${v.active && !v.ended ? s.pillOk : ''}`}>{!v.active ? 'Off' : v.ended ? 'Ended' : 'On'}</span>
               </span>
               <span className={u.vActs}>
                 <Link className={s.link} href={withDo({ do: 'edit', id: v.id })} scroll={false}>

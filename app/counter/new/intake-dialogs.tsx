@@ -70,6 +70,7 @@ export function ExtrasDialog({
   onClose: () => void;
 }) {
   const typed = !!code.trim();
+  const past = !!pickupOn && !!days[0] && pickupOn < days[0].day;
   return (
     <Sheet name="Extras" onClose={onClose}>
       <label className={field}>
@@ -113,7 +114,7 @@ export function ExtrasDialog({
         ))}
         <input type="date" aria-label="Another pickup date" min={days[0]?.day} value={pickupOn} onChange={(e) => onPickup(e.target.value)} className={`${input} px-2 text-[16px]`} />
       </div>
-      <Problem text={pickupError} />
+      <Problem text={past ? 'The pickup date has passed. Pick today or a later day.' : pickupError} />
       <label className={field}>
         Note for the shop
         <input value={note} onChange={(e) => onNote(e.target.value)} placeholder="Separate the whites" className={`${input} px-4 text-[21px]`} />
@@ -125,7 +126,7 @@ export function ExtrasDialog({
         </label>
       )}
       <div className="grid grid-cols-2 gap-3">
-        <button type="button" disabled={typed && !voucher?.ok} onClick={onClose} className={`${primary} col-start-2`}>
+        <button type="button" disabled={past || (typed && !voucher?.ok)} onClick={onClose} className={`${primary} col-start-2`}>
           Done
         </button>
       </div>

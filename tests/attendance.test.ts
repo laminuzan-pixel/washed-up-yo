@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { approveOvertime, attendanceReview, correctAttendance } from '@/modules/attendance';
+import { approveOvertime, approveOvertimes, attendanceReview, correctAttendance } from '@/modules/attendance';
 import { listHistory } from '@/modules/history';
 import { addStaff, clockOut, enterPin, saveStaffPay } from '@/modules/identity';
 import { freshShop, dataOf } from './harness';
@@ -48,6 +48,21 @@ describe('attendance review', () => {
     dataOf(await approveOvertime(shop.ctx(shop.jake), { attendanceId: id, minutes: 120 }));
     [v] = await attendanceReview(shop.db, PERIOD, shop.now());
     expect(v.overtimeMinutes).toBe(120);
+  });
+
+  it('approves several overtimes at once, and one that is refused doesn’t hold back the rest', async () => {
+    const shop = await attendanceShop();
+    await shop.shift('2026-11-02T08:00:00+08:00', '2026-11-02T20:00:00+08:00');
+    await shop.shift('2026-11-03T08:00:00+08:00', '2026-11-03T18:00:00+08:00');
+    let [v] = await attendanceReview(shop.db, PERIOD, shop.now());
+    const [a, b] = v.days.map((d) => d.attendanceId);
+    const items = [{ attendanceId: a, minutes: 999 }, { attendanceId: b, minutes: 60 }];
+    expect(await approveOvertimes(shop.ctx(shop.jake), items)).toMatchObject({ kind: 'warning', title: 'Overtime approved for 1 shift' });
+    [v] = await attendanceReview(shop.db, PERIOD, shop.now());
+    expect(v.overtimeMinutes).toBe(60);
+    dataOf(await approveOvertimes(shop.ctx(shop.jake), [{ attendanceId: a, minutes: 180 }]));
+    [v] = await attendanceReview(shop.db, PERIOD, shop.now());
+    expect(v.overtimeMinutes).toBe(240);
   });
 
   it('corrects a clock-out with a reason, recording who made it', async () => {

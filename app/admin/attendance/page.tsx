@@ -6,7 +6,7 @@ import { listStaff } from '@/modules/identity';
 import { requireOwner } from '@/server/session';
 import { Avatar } from '../customers/avatar';
 import { byDay, dayLabel, Total } from '../money/money-ui';
-import { AddShiftForm, ApproveOvertime, CorrectForm } from '../staff/staff-forms';
+import { AddShiftForm, ApproveAllOvertime, ApproveOvertime, CorrectForm } from '../staff/staff-forms';
 import { Dialog, hm, PeriodSwitch, periodLabel, s, staffCounts, StaffPage, t } from '../staff/staff-ui';
 
 const PATH = '/admin/attendance';
@@ -28,7 +28,8 @@ export default async function AttendancePage({ searchParams }: { searchParams: P
     // Newest day first; within a day, in the order people clocked in.
     .sort((a, b) => b.day.localeCompare(a.day) || a.clockIn.getTime() - b.clockIn.getTime());
   const missing = rows.filter((d) => d.missingClockOut).length;
-  const waiting = rows.filter((d) => d.extraMinutes > 0 && !d.approvedOvertimeMinutes).length;
+  const toApprove = rows.filter((d) => d.extraMinutes > 0 && !d.approvedOvertimeMinutes);
+  const waiting = toApprove.length;
   const needs = missing + waiting;
   const fixing = q.do === 'fix' ? rows.find((d) => d.attendanceId === q.id) : undefined;
   const prev = payPeriod(addDays(period.start, -1));
@@ -48,6 +49,7 @@ export default async function AttendancePage({ searchParams }: { searchParams: P
       counts={counts}
       actions={
         <>
+          {waiting > 1 && <ApproveAllOvertime items={toApprove.map((d) => ({ attendanceId: d.attendanceId, minutes: d.extraMinutes }))} label={hm(toApprove.reduce((n, d) => n + d.extraMinutes, 0))} />}
           <Link href={withDo('do=add')} scroll={false} className={s.btn}>
             Add a missed shift
           </Link>
