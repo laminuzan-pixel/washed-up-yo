@@ -55,6 +55,14 @@ describe('waiting changes from the shop device', () => {
     ]);
   });
 
+  it('that return no data, like locking owner tools, apply without a sync problem', async () => {
+    const shop = await counterShop();
+    const r = await applyChanges(shop.db, shop.deviceId, shop.now(), [change('k1', '2026-11-14T01:30:00.000Z', shop.jake, 'lockOwnerTools', { deviceId: shop.deviceId })]);
+
+    expect(r).toEqual({ applied: 1, problems: 0 });
+    expect(await listSyncProblems(shop.db)).toEqual([]);
+  });
+
   it('keep a voucher discount the customer already got, even if an owner switched the voucher off meanwhile', async () => {
     const shop = await counterShop();
     const { id: voucherId } = dataOf(

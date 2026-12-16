@@ -89,7 +89,8 @@ export async function applyOne(db: Db, c: WaitingChange): Promise<{ ok: boolean;
   if (r.kind === 'error' || r.kind === 'confirm') return { ok: false, problems: [...problems, { kind: 'refused', title: r.title, detail: r.detail }] };
 
   const onTablet = (c.input as { expectedOnTablet?: number }).expectedOnTablet;
-  const { expected } = r.data as { expected?: number };
+  // Commands like lockOwnerTools succeed with no data.
+  const expected = (r.data as { expected?: number } | null | undefined)?.expected;
   if (c.command === 'closeCash' && onTablet !== undefined && expected !== undefined && expected !== onTablet)
     problems.push({
       kind: 'noted',
