@@ -138,6 +138,19 @@ export async function placeOrder(ctx: Ctx, input: PlaceOrderInput) {
   });
 }
 
+/**
+ * An owner's new order from the dashboard: online, on their own login (not a tablet session), with the shop picking
+ * the number and ids. What only the tablet's sync may set (its ids and number, a voucher already given) is ignored.
+ * Cash taken here, the cash part of a split too, is held by that owner.
+ */
+export async function placeOwnOrder(ctx: Ctx, input: PlaceOrderInput) {
+  const denied = ownerOnly(ctx.actor, 'record orders from the dashboard');
+  if (denied) return denied;
+  if (ctx.actor.kind === 'owner' && ctx.actor.deviceId) return error('Use the counter’s New order', 'On the shop tablet, orders are taken at the counter.');
+  const { customer, lines, pickupOn, instructions, payment, voucherCode, idempotencyKey } = input;
+  return placeOrder(ctx, { customer, lines, pickupOn, instructions, payment, voucherCode, idempotencyKey });
+}
+
 // ── Fixing a saved order ──────────────────────────────────────────────────
 export type EditOrderInput = { orderId: string; lines: LineInput[]; pickupOn: string | null; instructions: string; reason?: string; idempotencyKey?: string };
 

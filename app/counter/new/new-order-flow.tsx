@@ -1,19 +1,19 @@
 'use client';
 // New order, weigh first: load → customer → payment, all filling in a bag tag. An error returns to the step it's about.
-import { go as navigate } from '../tablet-client';
 import { useEffect, useRef, useState } from 'react';
 import { addToTag, pressKey, previewSplit } from '@/domain/intake';
 import { peso } from '@/domain/money';
 import { priceOrder, type Bracket, type PriceableService } from '@/domain/pricing';
 import { shortDay } from '@/domain/time';
+import type { CommandResult } from '@/domain/result';
 import type { CustomerSummary } from '@/modules/customers';
+import type { PlaceOrderInput } from '@/modules/orders';
 import { useCommand } from '@/ui/feedback';
-import { checkVoucherAction, placeOrderAction } from '../actions';
 import { previewPayment } from '../payment-fields';
 import { BagTag, type Step } from './bag-tag';
 import { CustomerStep, type Picked } from './customer-step';
 import { DiscardDialog, ExtrasDialog, type VoucherCheck } from './intake-dialogs';
-import { IntakeBar, primary, ring, type AtCounter } from './intake-ui';
+import { barButton, heading, IntakeBar, primary, ring, type AtCounter } from './intake-ui';
 import { methodNames, PaymentStep, type IntakeMethod, type SplitTarget } from './payment-step';
 import { WeighStep } from './weigh-step';
 
@@ -22,7 +22,27 @@ const NEXT_LABEL = { load: 'Next: customer', name: 'Next: payment' };
 type Field = Step | 'voucher' | 'pickupOn' | 'gcash';
 const fieldOf: Record<string, Field> = { customer: 'name', lines: 'load', method: 'pay', amount: 'pay', gcash: 'gcash', voucher: 'voucher', pickupOn: 'pickupOn' };
 
+export type SavedOrder = { orderId: string; number: string; customerName: string; total: number; change: number };
+
+/**
+ * Where the flow runs: the counter, against the tablet's own copy, or an owner's dashboard, against the shop's records.
+ * Everything else, the steps and their rules, is the same.
+ */
+export type IntakePlace = {
+  placeOrder: (input: PlaceOrderInput & { idempotencyKey: string }) => Promise<CommandResult<SavedOrder>>;
+  checkVoucher: (input: { code: string; customerId: string | null; total: number }) => Promise<VoucherCheck>;
+  searchCustomers: (query: string) => Promise<CustomerSummary[]>;
+  navigate: (href: string, opts?: { replace?: boolean }) => void;
+  /** Where Cancel goes. */
+  home: string;
+  /** Where a saved order goes next. */
+  savedHref: (saved: SavedOrder) => string;
+  /** The counter's bar, with its "who's at the counter" switch; without it, the dashboard's plain heading. */
+  switchHref?: string;
+};
+
 export function NewOrderFlow({
+  place,
   services,
   brackets,
   addOnLabel,
@@ -30,6 +50,7 @@ export function NewOrderFlow({
   person,
   days,
 }: {
+  place: IntakePlace;
   services: PriceableService[];
   brackets: Bracket[];
   addOnLabel: string;
@@ -65,7 +86,8 @@ export function NewOrderFlow({
   const [problem, setProblem] = useState<{ field: Field; text: string } | null>(null);
   // Stays on until the saved screen replaces this one: the command's key is spent, so another tap would save a second order.
   const [saved, setSaved] = useState(false);
-  const save = useCommand(placeOrderAction, { quiet: true });
+  const save = useCommand(place.placeOrder, { quiet: true });
+  const { checkVoucher, navigate } = place;
   const work = useRef<HTMLElement>(null);
   const shownStep = useRef<Step>(step);
 
@@ -88,7 +110,7 @@ export function NewOrderFlow({
     const settle = (result: VoucherCheck) => !stale && setChecked({ for: voucherKey, result });
     const t = setTimeout(
       () =>
-        checkVoucherAction({ code, customerId, total: quote.total })
+        checkVoucher({ code, customerId, total: quote.total })
           .then(settle)
           .catch(() => settle({ ok: false, reason: 'Couldn’t check that code', detail: 'Check the connection and type it again.' })),
       300,
@@ -97,7 +119,7 @@ export function NewOrderFlow({
       stale = true;
       clearTimeout(t);
     };
-  }, [voucherKey, code, customerId, quote.total]);
+  }, [voucherKey, code, customerId, quote.total, checkVoucher]);
   const voucher = voucherKey && checked?.for === voucherKey ? checked.result : null;
   const discount = voucher?.ok ? voucher.discount : 0;
   const total = quote.total - discount;
@@ -185,8 +207,8 @@ export function NewOrderFlow({
     if (r?.kind === 'error' && r.field) fail(fieldOf[r.field] ?? 'pay', [r.title, r.detail].filter(Boolean).join('. '));
     if (r?.kind === 'success') {
       setSaved(true);
-      // Change isn't stored on the order, so the saved screen is told; replace, so Back doesn't reopen a used form.
-      navigate(`/counter?v=saved&id=${r.data.orderId}&print=1${r.data.change ? `&change=${r.data.change}` : ''}`, { replace: true });
+      // Replace, so Back doesn't reopen a used form.
+      navigate(place.savedHref(r.data), { replace: true });
     }
   }
 
@@ -198,10 +220,22 @@ export function NewOrderFlow({
   const checking = !!voucherKey && !voucher;
   const saveLabel = save.pending || saved ? 'Saving…' : checking ? 'Checking the voucher…' : `${method === 'later' ? 'Save unpaid' : 'Save order'}${quote.lines.length ? ` · ${peso(total)}` : ''}`;
 
+  const atCounter = !!place.switchHref;
   return (
     <div className="flex min-h-[var(--counter-h,100dvh)] flex-col leading-[normal] wide:h-[var(--counter-h,100dvh)] wide:overflow-hidden">
-      <IntakeBar person={person} onCancel={() => leave('/counter')} onSwitch={() => leave('/counter?v=people')} />
-      <main className="grid min-h-0 flex-1 gap-4 bg-aqua-100 px-4 pt-[18px] pb-5 wide:grid-cols-[340px_minmax(0,1fr)] wide:grid-rows-[minmax(0,1fr)] short:py-2.5">
+      {atCounter ? (
+        <IntakeBar person={person} onCancel={() => leave(place.home)} onSwitch={() => leave(place.switchHref!)} />
+      ) : (
+        <div className="flex flex-none items-center justify-between gap-3 pb-3">
+          <h1 className={heading}>New order</h1>
+          <button type="button" onClick={() => leave(place.home)} className={`${barButton} border-navy bg-white`}>
+            Cancel
+          </button>
+        </div>
+      )}
+      <main
+        className={`grid min-h-0 flex-1 gap-4 bg-aqua-100 px-4 pt-[18px] pb-5 wide:grid-cols-[340px_minmax(0,1fr)] wide:grid-rows-[minmax(0,1fr)] short:py-2.5 ${atCounter ? '' : 'rounded-3xl'}`}
+      >
         <BagTag
           step={step}
           go={go}
@@ -237,6 +271,7 @@ export function NewOrderFlow({
             )}
             {step === 'name' && (
               <CustomerStep
+                search={place.searchCustomers}
                 recent={recent}
                 query={query}
                 onQuery={(text) => {

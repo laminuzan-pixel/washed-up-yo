@@ -21,7 +21,8 @@ import logo from '@/ui/washed-up-logo.webp';
 import { Block, Loading } from '@/ui/skeleton';
 import { BoardSkeleton, CounterBoard, type BoardCard } from './counter-board';
 import { IntakeBar, label, primary, secondary, type AtCounter } from './new/intake-ui';
-import { NewOrderFlow } from './new/new-order-flow';
+import { NewOrderFlow, type IntakePlace } from './new/new-order-flow';
+import { checkVoucherAction, placeOrderAction, searchCustomersAction } from './actions';
 import { atCounter } from './new/person';
 import { OrderSheet } from './order-sheet';
 import { SheetSkeleton } from './sheet';
@@ -150,6 +151,18 @@ function BoardScreen({ q, order }: { q: string; order: string }) {
   );
 }
 
+/** The counter's new order: against the tablet's copy, then the saved screen that prints the bag tag. */
+const counterPlace: IntakePlace = {
+  placeOrder: placeOrderAction,
+  checkVoucher: checkVoucherAction,
+  searchCustomers: searchCustomersAction,
+  navigate: go,
+  home: '/counter',
+  switchHref: '/counter?v=people',
+  // Change isn't stored on the order, so the saved screen is told.
+  savedHref: (r) => `/counter?v=saved&id=${r.orderId}&print=1${r.change ? `&change=${r.change}` : ''}`,
+};
+
 function NewOrderScreen() {
   const r = useCounter(async (ctx) => {
     const [services, addOn, recent, person] = await Promise.all([listServices(ctx.db, { activeOnly: true }), getAddOnSettings(ctx.db), recentCustomers(ctx.db), atCounter(ctx)]);
@@ -165,7 +178,7 @@ function NewOrderScreen() {
   ];
   // Cheapest first, the everyday load on top; A–Z would put Comforter first.
   const byRate = [...services].sort((a, b) => a.rate - b.rate || a.name.localeCompare(b.name));
-  return <NewOrderFlow services={byRate} brackets={addOn.brackets} addOnLabel={addOn.label} recent={recent} person={person} days={days} />;
+  return <NewOrderFlow place={counterPlace} services={byRate} brackets={addOn.brackets} addOnLabel={addOn.label} recent={recent} person={person} days={days} />;
 }
 
 /** After a new order: the number on the printed bag tag, what to hand back, and the receipt printing from this same screen. */
