@@ -55,6 +55,7 @@ type Db = Awaited<ReturnType<typeof requireOwner>>['db'];
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
 const signedPeso = (n: number) => (n < 0 ? minus(-n) : peso(n));
 const count = (v: number) => String(Math.round(v));
+const kgText = (n: number) => `${n.toLocaleString('en-PH', { maximumFractionDigits: 2 })} kg`;
 
 /** Month bars' labels: "Aug", and "Nov so far" for a month still running. */
 const monthBar = (month: string, today: string) => `${monthName(month, false).slice(0, 3)}${month === today.slice(0, 7) ? ' so far' : ''}`;
@@ -66,10 +67,18 @@ export default async function Reports({ searchParams }: { searchParams: Promise<
   const tab: Tab = TABS.some(([k]) => k === q.tab) ? (q.tab as Tab) : 'money';
   const period = periodOf(q, today);
   const r = { from: period.from, to: period.to };
-  const missing = await missingOr(db, r);
+  const [missing, sales, washed] = await Promise.all([missingOr(db, r), salesSummary(db, r), ordersWashed(db, r, bucketFor(r))]);
   const args = { db, r, period, today, now, missing };
+  const headline = (
+    <section className={s.card} aria-label="Headline numbers this period">
+      <div className={s.totals}>
+        <Total label="Net sales" value={peso(sales.net)} note={`${plural(sales.orders, 'order')} taken in, after vouchers`} />
+        <Total label="Orders washed" value={String(washed.orders)} note={`${kgText(washed.kg)} moved to Ready`} />
+      </div>
+    </section>
+  );
   return (
-    <ReportsPage tab={tab} period={period} missing={missing.length}>
+    <ReportsPage tab={tab} period={period} missing={missing.length} headline={headline}>
       {tab === 'money' && <Money {...args} />}
       {tab === 'operations' && <Operations {...args} />}
       {tab === 'people' && <People {...args} />}
@@ -205,7 +214,6 @@ async function Operations({ db, r, now }: P) {
   const hourMax = niceMax(Math.max(...patterns.byHour.map((h) => h.orders)));
   const busiest = patterns.byHour.reduce((a, h) => (h.orders > a.orders ? h : a), patterns.byHour[0]);
   const ageMax = Math.max(...aging.bands.map((x) => x.amount));
-  const kgText = (n: number) => `${n.toLocaleString('en-PH', { maximumFractionDigits: 2 })} kg`;
   const washedMax = niceMax(Math.max(...washed.rows.map((x) => x.orders)));
   const per = b === 'day' ? 'by day' : 'by month';
 

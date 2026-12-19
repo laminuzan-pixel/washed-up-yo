@@ -26,7 +26,19 @@ export default function ReportsLoading() {
   const period = periodOf({}, manilaDay(new Date()));
   return (
     <Loading label="reports">
-      <ReportsPage tab="money" period={period} missing={0}>
+      <ReportsPage
+        tab="money"
+        period={period}
+        missing={0}
+        headline={
+          <section className={s.card}>
+            <div className={s.totals}>
+              <TotalSkeleton label="Net sales" value={8} note={22} peso />
+              <TotalSkeleton label="Orders washed" value={3} note={20} />
+            </div>
+          </section>
+        }
+      >
         <section className={s.card}>
           <div className={s.totals}>
             <TotalSkeleton label="Gross sales" value={8} note={9} peso />
