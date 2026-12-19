@@ -193,6 +193,12 @@ export async function editOrder(ctx: Ctx, input: EditOrderInput) {
 }
 
 // ── Fixing an order's dates (owners) ─────────────────────────────────────
+/** The move that made the order Ready now (an undone one doesn't count), and the release that made it Collected. */
+const datedMoves = <M extends { kind: string; to: string }>(status: string, moves: M[]) => ({
+  readyMove: status === 'ready' || status === 'collected' ? moves.findLast((m) => m.kind === 'advance' && m.to === 'ready') : undefined,
+  releaseMove: status === 'collected' ? moves.findLast((m) => m.kind === 'release') : undefined,
+});
+
 /** ISO date-times; leave one out to keep it. */
 export type OrderDatesInput = { orderId: string; dropOff?: string; ready?: string; collected?: string; reason: string; idempotencyKey?: string };
 
@@ -220,9 +226,7 @@ export async function editOrderDates(ctx: Ctx, input: OrderDatesInput) {
     const no = orderNumber(o.number);
     if (o.status === 'voided') return error(`${no} is Voided`, 'A voided order’s dates stay as they are.');
     const moves = await tx.select().from(orderStatusChange).where(eq(orderStatusChange.orderId, o.id)).orderBy(asc(orderStatusChange.id));
-    // The move that made it Ready now (an undone one doesn't count), and the release that made it Collected.
-    const readyMove = o.status === 'ready' || o.status === 'collected' ? moves.findLast((m) => m.kind === 'advance' && m.to === 'ready') : undefined;
-    const releaseMove = o.status === 'collected' ? moves.findLast((m) => m.kind === 'release') : undefined;
+    const { readyMove, releaseMove } = datedMoves(o.status, moves);
     if (asked.ready && !readyMove) return error(`${no} isn’t Ready yet`, 'Move it to Ready first, then fix the time.', 'ready');
     if (asked.collected && !releaseMove) return error(`${no} isn’t Collected yet`, 'Release it first, then fix the time.', 'collected');
 
@@ -546,6 +550,7 @@ export async function getOrder(db: Db, orderId: string) {
     db.select({ id: service.id, name: service.name, unit: service.unit }).from(service).where(eq(service.active, true)).orderBy(asc(service.name)),
   ]);
   const owing = others.filter((x) => x.due > 0);
+  const { readyMove, releaseMove } = datedMoves(row.o.status, history);
   const serviceChoices = [...offered, ...lines.filter((l) => !offered.some((s) => s.id === l.serviceId)).map((l) => ({ id: l.serviceId, name: l.serviceName, unit: l.unit }))];
   return {
     serviceChoices,
@@ -568,6 +573,9 @@ export async function getOrder(db: Db, orderId: string) {
     takenBy: names.get(row.o.createdBy) ?? 'Unknown',
     createdBy: row.o.createdBy,
     lines,
+    /** The times "Fix dates" can change; null until the order gets there. */
+    readyAt: readyMove?.createdAt ?? null,
+    collectedAt: releaseMove?.createdAt ?? null,
     history: history.map((h) => ({ from: h.from, to: h.to, kind: h.kind, at: h.createdAt, by: names.get(h.createdBy) ?? 'Unknown' })),
     payments: payments.map((p) => ({ id: p.id, method: p.method, amount: p.amount, isRefund: p.isRefund, day: p.businessDay, createdBy: p.createdBy, at: p.createdAt, by: names.get(p.createdBy) ?? 'Unknown' })),
   };

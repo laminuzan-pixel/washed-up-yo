@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { attendance } from '@/db/schema';
 import { listHistory } from '@/modules/history';
 import { approveProfitAllocation, listAllocations, runProfitAllocation } from '@/modules/owners';
-import { advanceOrder, editOrderDates, payAndRelease } from '@/modules/orders';
+import { advanceOrder, editOrderDates, getOrder, payAndRelease } from '@/modules/orders';
 import { moneyTotals } from '@/modules/payments';
 import { ordersWashed, salesSummary } from '@/modules/reports';
 import { counterShop, voidConfirmed } from './counter';
@@ -44,6 +44,12 @@ describe('owners fixing an order’s dates', () => {
     expect((await ordersWashed(shop.db, day('2026-11-13'), 'day')).orders).toBe(1);
     expect((await ordersWashed(shop.db, day('2026-11-14'), 'day')).orders).toBe(0);
     expect((await moneyTotals(shop.db, '2026-11-14')).cash).toBe(16100);
+    // The order panel shows the new times.
+    expect(await getOrder(shop.db, shop.orderId)).toMatchObject({
+      createdAt: new Date(at('2026-11-12T18:00:00')),
+      readyAt: new Date(at('2026-11-13T15:00:00')),
+      collectedAt: new Date(at('2026-11-14T16:00:00')),
+    });
 
     const [h] = await listHistory(shop.db, { entity: 'order', entityId: shop.orderId });
     expect(h).toMatchObject({
@@ -67,6 +73,7 @@ describe('owners fixing an order’s dates', () => {
   it('sets a date only once the order reached it, and never on a voided order', async () => {
     const shop = await datesShop();
     const { orderId } = dataOf(await shop.order('ana', { White: 5 }));
+    expect(await getOrder(shop.db, orderId)).toMatchObject({ readyAt: null, collectedAt: null });
     expect(await editOrderDates(shop.owner(), { orderId, ready: at('2026-11-15T09:00:00'), reason: 'Fix' })).toMatchObject({ kind: 'error', field: 'ready', title: 'WUY-00002 isn’t Ready yet' });
     expect(await editOrderDates(shop.owner(), { orderId, collected: at('2026-11-15T09:00:00'), reason: 'Fix' })).toMatchObject({ kind: 'error', field: 'collected' });
     dataOf(await voidConfirmed(shop.owner(), { orderId, reason: 'Duplicate' }));

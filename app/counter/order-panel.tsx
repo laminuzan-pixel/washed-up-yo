@@ -19,7 +19,7 @@ export const statusName = { received: 'Received', washing: 'Washing', ready: 'Re
 
 export type OrderActions = Pick<
   typeof ownerActions,
-  'advanceAction' | 'undoAction' | 'releaseAction' | 'takePaymentAction' | 'payAndReleaseAction' | 'voidAction' | 'editPaymentAction' | 'editOrderAction'
+  'advanceAction' | 'undoAction' | 'releaseAction' | 'takePaymentAction' | 'payAndReleaseAction' | 'voidAction' | 'editPaymentAction' | 'editOrderAction' | 'editOrderDatesAction'
 >;
 
 export function OrderPanel({
@@ -195,6 +195,7 @@ export function OrderPanel({
           </Link>
 
           {o.kind === 'laundry' && o.status !== 'voided' && o.status !== 'collected' && <FixOrderSection order={o} editOrderAction={actions.editOrderAction} />}
+          {o.kind === 'laundry' && o.status !== 'voided' && <FixDatesSection order={o} editOrderDatesAction={actions.editOrderDatesAction} />}
           {canVoid && o.status !== 'voided' && o.status !== 'collected' && <VoidSection orderId={o.id} voidAction={actions.voidAction} />}
           {canVoid && o.kind === 'balance_adjustment' && <CorrectBalance order={o} />}
         </div>
@@ -394,6 +395,70 @@ function FixOrderSection({ order: o, editOrderAction }: { order: OrderDetail; ed
         </SecondaryButton>
         <PrimaryButton type="submit" className="flex-[2]" disabled={fix.pending}>
           {fix.pending ? 'Saving…' : 'Save fix'}
+        </PrimaryButton>
+      </div>
+    </form>
+  );
+}
+
+/** A date-time as a Manila "YYYY-MM-DDTHH:MM" for a datetime-local input, and back to an exact time. */
+const toLocal = (at: Date | string) => new Date(new Date(at).getTime() + 8 * 3_600_000).toISOString().slice(0, 16);
+const fromLocal = (v: string) => `${v}:00+08:00`;
+
+/** When it came in, was moved to Ready or was released, typed in late or pressed late. Only the times it has reached. */
+function FixDatesSection({ order: o, editOrderDatesAction }: { order: OrderDetail; editOrderDatesAction: OrderActions['editOrderDatesAction'] }) {
+  const was = { dropOff: toLocal(o.createdAt), ready: o.readyAt ? toLocal(o.readyAt) : '', collected: o.collectedAt ? toLocal(o.collectedAt) : '' };
+  const [open, setOpen] = useState(false);
+  const [dates, setDates] = useState(was);
+  const [reason, setReason] = useState('');
+  const fix = useCommand(editOrderDatesAction);
+  if (!open)
+    return (
+      <SecondaryButton
+        className="min-h-12 w-full"
+        onClick={() => {
+          setDates(was);
+          setOpen(true);
+        }}
+      >
+        Fix dates
+      </SecondaryButton>
+    );
+  const fields = [
+    ['dropOff', 'Drop-off'],
+    ...(o.readyAt ? [['ready', 'Moved to Ready']] : []),
+    ...(o.collectedAt ? [['collected', 'Collected']] : []),
+  ] as ['dropOff' | 'ready' | 'collected', string][];
+  return (
+    <form
+      className="space-y-3 rounded-2xl bg-white p-4 ring-1 ring-black/5"
+      onSubmit={async (e) => {
+        e.preventDefault();
+        // Only the times that changed are sent; the rest stay as they are.
+        const changed = Object.fromEntries(fields.filter(([k]) => dates[k] !== was[k]).map(([k]) => [k, fromLocal(dates[k])]));
+        if ((await fix.run({ orderId: o.id, reason, ...changed }))?.kind === 'success') setOpen(false);
+      }}
+    >
+      <h3 className="font-bold">Fix dates</h3>
+      <p className="text-sm text-black/60">The drop-off moves the order’s sales; the Ready time moves its washed count. Payments keep their dates.</p>
+      {fields.map(([k, label]) => (
+        <label key={k} className="block">
+          <span className="text-sm font-medium">{label}</span>
+          <input type="datetime-local" className={inputClass} value={dates[k]} onChange={(e) => setDates({ ...dates, [k]: e.target.value })} aria-invalid={!!fix.errors[k]} />
+          <FieldError error={fix.errors[k]} />
+        </label>
+      ))}
+      <label className="block">
+        <span className="text-sm font-medium">Reason</span>
+        <input className={inputClass} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="e.g. Pressed Ready a day late" aria-invalid={!!fix.errors.reason} />
+        <FieldError error={fix.errors.reason} />
+      </label>
+      <div className="flex gap-2">
+        <SecondaryButton type="button" className="flex-1" onClick={() => setOpen(false)}>
+          Go back
+        </SecondaryButton>
+        <PrimaryButton type="submit" className="flex-[2]" disabled={fix.pending}>
+          {fix.pending ? 'Saving…' : 'Save dates'}
         </PrimaryButton>
       </div>
     </form>
