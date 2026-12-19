@@ -13,7 +13,7 @@ import { normalizeName } from './customers';
 import { recordChange } from './history';
 import { personNames } from './identity';
 import { balanceOf, changeText, checkOffered, lockOrder, methodLabel, paidOn, recordPayment, type Method, type OrderRow } from './payments';
-import { applyVoucher, recordVoucherUse } from './vouchers';
+import { applyVoucher, recordVoucherUse, voucherDiscount } from './vouchers';
 
 export type PlaceOrderInput = {
   /** A returning customer's phone is saved only when none is on file. */
@@ -21,7 +21,8 @@ export type PlaceOrderInput = {
   lines: LineInput[];
   pickupOn?: string | null;
   instructions?: string;
-  payment: { method: 'later' } | { method: Method; offered?: number };
+  /** Split: an exact GCash amount, with cash (offered, or the exact rest when empty) covering the rest. Change comes only from cash. */
+  payment: { method: 'later' } | { method: Method; offered?: number } | { method: 'split'; gcash: number; offered?: number };
   /** One voucher per order; blank means none. */
   voucherCode?: string;
   /** Set by the shop device, which picks the ids and order number itself so they stay the same once synced. */
@@ -50,7 +51,8 @@ export async function placeOrder(ctx: Ctx, input: PlaceOrderInput) {
 
   const pay = input.payment;
   if (pay.method !== 'later') {
-    if (pay.method !== 'cash' && pay.method !== 'gcash') return error('Choose Cash, GCash or Pay on pickup', undefined, 'method');
+    if (pay.method !== 'cash' && pay.method !== 'gcash' && pay.method !== 'split') return error('Choose Cash, GCash, Split or Pay on pickup', undefined, 'method');
+    if (pay.method === 'split' && !(Number.isInteger(pay.gcash) && pay.gcash > 0)) return error('Enter the GCash amount', 'It must be above ₱0.', 'gcash');
     const bad = checkOffered(pay.offered);
     if (bad) return bad;
   }
@@ -77,22 +79,25 @@ export async function placeOrder(ctx: Ctx, input: PlaceOrderInput) {
       customerName = row.name;
     }
 
-    // Vouchers discount services only, never the add-on fee.
+    // Vouchers discount the whole order total, add-on fee included.
     let discount = 0;
     let voucherId: string | null = null;
     if (input.voucherTaken) {
-      discount = Math.min(input.voucherTaken.discount, priced.services);
+      discount = Math.min(input.voucherTaken.discount, priced.total);
       voucherId = input.voucherTaken.voucherId;
     } else if (input.voucherCode?.trim()) {
       // A returning customer typed in as a new name still counts as that customer for once-per-customer codes.
       const [same] = newName
         ? await tx.select({ id: customer.id }).from(customer).where(and(eq(customer.normalizedName, normalizeName(newName)), ne(customer.id, customerId))).limit(1)
         : [];
-      const v = await applyVoucher(tx, input.voucherCode, newName ? (same?.id ?? null) : customerId, priced.services, ctx.now);
+      const v = await applyVoucher(tx, input.voucherCode, newName ? (same?.id ?? null) : customerId, priced.total, ctx.now);
       if (!v.ok) return error(v.reason, v.detail, 'voucher');
       discount = v.discount;
       voucherId = v.voucherId!;
     }
+    const total = priced.total - discount;
+    if (pay.method === 'split' && pay.gcash > total)
+      return error(`GCash can be at most ${peso(total)}`, 'That’s the whole order. Cash covers the rest; change comes only from cash.', 'gcash');
 
     const [o] = await tx
       .insert(order)
@@ -105,7 +110,7 @@ export async function placeOrder(ctx: Ctx, input: PlaceOrderInput) {
         discount,
         voucherId,
         addOnFee: priced.addOnFee,
-        total: priced.total - discount,
+        total,
         pickupOn,
         instructions: input.instructions?.trim() || null,
         businessDay: manilaDay(ctx.now),
@@ -119,7 +124,12 @@ export async function placeOrder(ctx: Ctx, input: PlaceOrderInput) {
 
     let payText = 'Pay on pickup — saved as unpaid.';
     let change = 0;
-    if (pay.method !== 'later') {
+    if (pay.method === 'split') {
+      const g = await recordPayment(tx, ctx, o, 'gcash', pay.gcash, o.total);
+      const c = g.due > 0 ? await recordPayment(tx, ctx, o, 'cash', pay.offered, g.due) : { amount: 0, change: 0, due: 0 };
+      change = c.change;
+      payText = `${peso(g.amount)} GCash + ${peso(c.amount)} cash` + (c.due > 0 ? ` · ${peso(c.due)} still due.` : ' · fully paid.') + changeText(c.change);
+    } else if (pay.method !== 'later') {
       const r = await recordPayment(tx, ctx, o, pay.method, pay.offered, o.total);
       change = r.change;
       payText = `${peso(r.amount)} by ${methodLabel(pay.method)}` + (r.due > 0 ? ` · ${peso(r.due)} still due.` : ' · fully paid.') + changeText(r.change);
@@ -166,8 +176,8 @@ export async function editOrder(ctx: Ctx, input: EditOrderInput) {
     let discount = 0;
     // A corrected load below the voucher's minimum loses the voucher (its use is given back), so the fix can still be saved.
     const [v] = o.voucherId ? await tx.select().from(voucher).where(eq(voucher.id, o.voucherId)) : [];
-    const keepVoucher = !!v && priced.services >= v.minimumServices;
-    if (v && keepVoucher) discount = v.kind === 'fixed' ? Math.min(v.value, priced.services) : Math.round((priced.services * v.value) / 100);
+    const keepVoucher = !!v && priced.total >= v.minimumServices;
+    if (v && keepVoucher) discount = voucherDiscount(v, priced.total);
     const total = priced.total - discount;
     const paid = await paidOn(tx, o.id);
     if (total < paid) return error(`${peso(paid)} has already been paid on ${no}`, `The new total, ${peso(total)}, can’t be less. Fix the payment first.`, 'lines');
@@ -187,7 +197,7 @@ export async function editOrder(ctx: Ctx, input: EditOrderInput) {
     const use = and(eq(voucherUse.orderId, o.id), isNull(voucherUse.releasedAt));
     if (keepVoucher) await tx.update(voucherUse).set({ discount }).where(use);
     else if (v) await tx.update(voucherUse).set({ releasedAt: ctx.now }).where(use);
-    const dropped = v && !keepVoucher ? `${v.code} no longer applies (it needs ${peso(v.minimumServices)} in services), so it was removed. ` : '';
+    const dropped = v && !keepVoucher ? `${v.code} no longer applies (it needs a ${peso(v.minimumServices)} order), so it was removed. ` : '';
     return success({ orderId: o.id }, `${no} updated · ${peso(total)}`, dropped + (total > paid ? `${peso(total - paid)} still due.` : 'Fully paid.'));
   });
 }

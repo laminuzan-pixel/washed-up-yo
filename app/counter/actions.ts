@@ -22,7 +22,7 @@ export async function searchCustomersAction(query: string) {
   return searchCustomers((await tablet()).db, query);
 }
 
-export async function checkVoucherAction(input: { code: string; customerId: string | null; services: number }) {
+export async function checkVoucherAction(input: { code: string; customerId: string | null; total: number }) {
   const t = await tablet();
   return (await t.actor()) ? checkVoucherCode(t.db, { ...input, now: new Date() }) : { ok: false as const, reason: 'No one is clocked in' };
 }

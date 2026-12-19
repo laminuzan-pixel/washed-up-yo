@@ -308,6 +308,7 @@ export const voucher = pgTable('voucher', {
   kind: text('kind', { enum: ['fixed', 'percent'] }).notNull(),
   /** Centavos for fixed, whole percent for percent. */
   value: integer('value').notNull(),
+  /** Minimum order total (services + add-on fee, before the discount). The name predates vouchers covering the add-on fee. */
   minimumServices: integer('minimum_services').notNull().default(0),
   startsOn: date('starts_on'),
   endsOn: date('ends_on'),

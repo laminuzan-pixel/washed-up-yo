@@ -35,7 +35,7 @@ export default async function VouchersPage({ searchParams }: { searchParams: Pro
 
   const rules = (v: V) =>
     [
-      v.minimumServices ? `min ${peso(v.minimumServices)} services` : '',
+      v.minimumServices ? `min ${peso(v.minimumServices)} order` : '',
       v.oncePerCustomer ? 'once per customer' : '',
       v.useLimit ? `${count(v.useLimit, 'use')} total` : '',
       v.endsOn ? `${v.ended ? 'ended' : 'until'} ${shortDay(v.endsOn)}` : '',
@@ -62,7 +62,7 @@ export default async function VouchersPage({ searchParams }: { searchParams: Pro
         <div className={s.totals}>
           <Total label="Vouchers on" value={String(all.filter(SHOW.on[1]).length)} note={`${all.filter((v) => SHOW.on[1](v) && isSingle(v)).length} single-use`} />
           <Total label="Used this month" value={String(usedIn)} note={`on ${count(usedIn, 'order')}`} />
-          <Total label="Given this month" value={peso(all.reduce((n, v) => n + v.givenIn, 0))} note="off services, never the add-on fee" />
+          <Total label="Given this month" value={peso(all.reduce((n, v) => n + v.givenIn, 0))} note="off order totals, add-on fee included" />
         </div>
         <div className={s.chips} role="group" aria-label="Show vouchers">
           {(Object.keys(SHOW) as (keyof typeof SHOW)[]).map((k) => (
@@ -107,7 +107,7 @@ export default async function VouchersPage({ searchParams }: { searchParams: Pro
           ))}
           {vouchers.length === 0 && <p className={s.empty}>{all.length ? 'No vouchers of that kind.' : 'No vouchers yet.'}</p>}
         </div>
-        <p className={s.hint}>One voucher per order. Vouchers discount services only, never the add-on fee.</p>
+        <p className={s.hint}>One voucher per order. Vouchers discount the whole order, add-on fee included.</p>
       </section>
 
       {q.do === 'new' && (

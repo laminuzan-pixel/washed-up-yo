@@ -78,14 +78,14 @@ export function NewOrderFlow({
 
   // The result counts only for the code, customer and amount it was checked against.
   const customerId = picked?.id ?? null;
-  const voucherKey = code.trim() ? `${code.trim()}|${customerId}|${quote.services}` : '';
+  const voucherKey = code.trim() ? `${code.trim()}|${customerId}|${quote.total}` : '';
   useEffect(() => {
     if (!voucherKey) return;
     let stale = false;
     const settle = (result: VoucherCheck) => !stale && setChecked({ for: voucherKey, result });
     const t = setTimeout(
       () =>
-        checkVoucherAction({ code, customerId, services: quote.services })
+        checkVoucherAction({ code, customerId, total: quote.total })
           .then(settle)
           .catch(() => settle({ ok: false, reason: 'Couldn’t check that code', detail: 'Check the connection and type it again.' })),
       300,
@@ -94,7 +94,7 @@ export function NewOrderFlow({
       stale = true;
       clearTimeout(t);
     };
-  }, [voucherKey, code, customerId, quote.services]);
+  }, [voucherKey, code, customerId, quote.total]);
   const voucher = voucherKey && checked?.for === voucherKey ? checked.result : null;
   const discount = voucher?.ok ? voucher.discount : 0;
   const total = quote.total - discount;

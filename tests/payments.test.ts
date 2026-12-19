@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { manilaDay } from '@/domain/time';
 import { advanceOrder, getOrder, payAndRelease, statusBoard } from '@/modules/orders';
 import { editPayment, moneyTotals, takePayment } from '@/modules/payments';
-import { counterShop } from './counter';
+import { counterShop, voidConfirmed } from './counter';
 import { dataOf } from './harness';
 
 describe('paying at drop-off', () => {
@@ -35,6 +35,51 @@ describe('paying at drop-off', () => {
   it('refuses a zero amount under the amount field', async () => {
     const shop = await counterShop();
     expect(await shop.order('jobel', { White: 6 }, { payment: { method: 'cash', offered: 0 } })).toMatchObject({ kind: 'error', field: 'amount' });
+  });
+});
+
+describe('split payment at drop-off', () => {
+  // 6 kg White = ₱251.00 in all.
+  it('records GCash and cash as two payments, with change only from the cash', async () => {
+    const shop = await counterShop();
+    const r = await shop.order('jobel', { White: 6 }, { payment: { method: 'split', gcash: 15000, offered: 15000 } });
+    expect(r).toMatchObject({ kind: 'success', detail: '₱150.00 GCash + ₱101.00 cash · fully paid. Give ₱49.00 change in cash.', data: { change: 4900 } });
+    const o = await getOrder(shop.db, dataOf(r).orderId);
+    expect(o).toMatchObject({ paid: 25100, due: 0, paymentStatus: 'Paid' });
+    expect(o!.payments.map((p) => [p.method, p.amount]).sort()).toEqual([['cash', 10100], ['gcash', 15000]]);
+    // No GCash change left the drawer: the day's money is exactly the two payments.
+    expect(await moneyTotals(shop.db, manilaDay(shop.now()))).toEqual({ cash: 10100, gcash: 15000 });
+  });
+
+  it('takes the exact rest in cash when the cash amount is left empty', async () => {
+    const shop = await counterShop();
+    const r = await shop.order('jobel', { White: 6 }, { payment: { method: 'split', gcash: 15000 } });
+    expect(r).toMatchObject({ detail: '₱150.00 GCash + ₱101.00 cash · fully paid.', data: { change: 0 } });
+  });
+
+  it('saves less than the total as a partial payment', async () => {
+    const shop = await counterShop();
+    const r = await shop.order('jobel', { White: 6 }, { payment: { method: 'split', gcash: 10000, offered: 5000 } });
+    expect(r).toMatchObject({ detail: '₱100.00 GCash + ₱50.00 cash · ₱101.00 still due.' });
+    expect(await getOrder(shop.db, dataOf(r).orderId)).toMatchObject({ paid: 15000, due: 10100, paymentStatus: 'Partial' });
+  });
+
+  it('refuses GCash above the order total, or no GCash at all, under the GCash field and saves nothing', async () => {
+    const shop = await counterShop();
+    expect(await shop.order('jobel', { White: 6 }, { payment: { method: 'split', gcash: 30000 } })).toMatchObject({
+      kind: 'error',
+      field: 'gcash',
+      title: 'GCash can be at most ₱251.00',
+    });
+    expect(await shop.order('jobel', { White: 6 }, { payment: { method: 'split', gcash: 0 } })).toMatchObject({ kind: 'error', field: 'gcash' });
+    expect((await statusBoard(shop.db, shop.now())).received).toEqual([]);
+  });
+
+  it('refunds each method in full when the order is voided', async () => {
+    const shop = await counterShop();
+    const { orderId } = dataOf(await shop.order('jobel', { White: 6 }, { payment: { method: 'split', gcash: 15000, offered: 20000 } }));
+    expect(await voidConfirmed(shop.ctx(shop.jake), { orderId, reason: 'Double entry' })).toMatchObject({ kind: 'success', detail: '₱251.00 refunded.' });
+    expect(await moneyTotals(shop.db, manilaDay(shop.now()))).toEqual({ cash: 0, gcash: 0 });
   });
 });
 

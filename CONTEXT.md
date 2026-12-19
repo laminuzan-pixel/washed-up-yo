@@ -40,11 +40,19 @@ _Avoid_: Return, reversal
 An expense an owner records to make good a problem after pickup, such as a damaged item. Never a change to the order.
 _Avoid_: Partial refund, discount
 
+**Order dates**:
+An order's drop-off, Ready and Collected date and time. An owner can correct them with a reason, keeping drop-off ≤ Ready ≤ Collected ≤ now and outside closed months; payments keep their own dates.
+_Avoid_: Timestamps
+
+**Orders washed**:
+Orders moved to Ready on a given day, with their kilos; a move that is undone doesn't count. The measure of the work staff finished that day, apart from the orders taken in.
+_Avoid_: Done, finished, processed
+
 **Order number**:
 The order's permanent sequential number (WUY-00001), printed on the receipt and the bag tag.
 
 **Voucher**:
-A code an owner creates that staff enter at the POS to take a fixed or percentage discount off an order's services (never the add-on fee). One per order; the only way to discount an order.
+A code an owner creates that staff enter at the POS to take a fixed or percentage discount off the order total, add-on fee included. One per order; the only way to discount an order.
 _Avoid_: Coupon, promo, discount code, manual discount
 
 ## Money
@@ -54,7 +62,24 @@ Money received against one order, by cash or GCash. An order can have several.
 _Avoid_: Collection (for a single payment), deposit
 
 **Gross sales**:
-The value of orders before voucher discounts.
+The value of orders before voucher discounts. Not money received.
+_Avoid_: Total money received
+
+**Collected**:
+Money received in payments in a period, less refunds, whichever order it was for.
+_Avoid_: Gross sales, income, total received
+
+**Unpaid**:
+What is still owed on orders.
+_Avoid_: Pending, receivable, balance due
+
+**Split payment**:
+Paying an order with both GCash and cash in one step: two payments, with any change coming only from the cash part.
+_Avoid_: Mixed payment
+
+**On hand**:
+Shop money someone holds right now: the cash in the drawer, or what an owner owes the shop.
+_Avoid_: Balance (for the drawer)
 
 **Net sales**:
 Gross sales minus voucher discounts; the figure profit is computed from.
@@ -96,7 +121,7 @@ The single dated list of every payment, expense, remittance and payroll payout.
 The shop's GCash wallet, which belongs to one owner; every GCash payment counts as received by that owner.
 
 **Owner balance**:
-What the shop and an owner owe each other: money the owner paid for the shop, minus remittances and GCash payments they received. Shown as "Shop owes Jake ₱X" or "Jake owes the shop ₱X".
+What the shop and an owner owe each other: money the owner paid for the shop, minus remittances, GCash payments they received, and cash payments they took on orders they recorded away from the counter. Shown as "Shop owes Jake ₱X" or "Jake owes the shop ₱X".
 _Avoid_: Owner advance, capital
 
 **Profit allocation**:
@@ -161,7 +186,7 @@ A staff member's pay for one full scheduled day; their hourly rate for overtime 
 Extra pay on top of the daily rate, set per staff member as either an amount per day worked or a fixed amount per payday.
 
 **Overtime**:
-Time worked after the scheduled shift end, counted only once an owner approves it.
+Time worked after the scheduled shift end, counted only for the part an owner approves: all of it, or less in 30-minute steps.
 _Avoid_: OT (in UI copy)
 
 **Undertime**:
