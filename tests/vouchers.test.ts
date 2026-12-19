@@ -86,9 +86,9 @@ describe('vouchers (ported from the prototype)', () => {
   it('takes a percent off the whole order, add-on fee included', async () => {
     const shop = await voucherShop();
     dataOf(await saveVoucher(shop.ctx(shop.jake), { ...SAVE50, code: 'PCT10', kind: 'percent', value: 10, minimumServices: 0, endsOn: null, oncePerCustomer: false }));
-    // 12 kg Regular = ₱360 + ₱22 fee = ₱382; 10% = ₱38.20.
+    // 12 kg Regular = ₱360 + ₱22 fee = ₱382; 10% = ₱38.20; ₱343.80 rounds up to ₱344.
     const o = dataOf(await shop.order('rey', { Regular: 12 }, { voucherCode: 'PCT10' }));
-    expect(await getOrder(shop.db, o.orderId)).toMatchObject({ services: 36000, addOnFee: 2200, discount: 3820, total: 34380 });
+    expect(await getOrder(shop.db, o.orderId)).toMatchObject({ services: 36020, roundUp: 20, addOnFee: 2200, discount: 3820, total: 34400 });
   });
 
   it('checks the minimum against the order total, add-on fee included', async () => {

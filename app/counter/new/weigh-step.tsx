@@ -1,7 +1,7 @@
 // Step 1: type what the scale says, then tap the service it belongs to.
 import { addToTag } from '@/domain/intake';
 import { peso } from '@/domain/money';
-import { priceOrder, type Bracket, type PriceableService } from '@/domain/pricing';
+import { priceOrder, roundUpPeso, type Bracket, type PriceableService } from '@/domain/pricing';
 import { heading, Keys, Problem, Readout, ring } from './intake-ui';
 
 export function WeighStep({
@@ -29,7 +29,7 @@ export function WeighStep({
     const next = addToTag(qty[s.id] ?? 0, typed, s.unit);
     if (next === null) return null;
     const after = Object.entries({ ...qty, [s.id]: next }).map(([serviceId, quantity]) => ({ serviceId, quantity }));
-    return priceOrder(services, brackets, after).total;
+    return roundUpPeso(priceOrder(services, brackets, after).total);
   }
   return (
     <>

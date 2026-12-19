@@ -4,7 +4,7 @@ import { customer, order, orderLine, owner, orderStatusChange, payment, service,
 import type { Db, Tx } from '@/db/types';
 import { runWrite, type Ctx } from '@/db/write';
 import { peso } from '@/domain/money';
-import { describeLoad, orderNumber, paymentStatus, priceOrder, type LineInput, type OrderStatus } from '@/domain/pricing';
+import { describeLoad, orderNumber, paymentStatus, priceOrder, roundUpPeso, type LineInput, type OrderStatus } from '@/domain/pricing';
 import { actorRef, error, ownerOnly, success, warning } from '@/domain/result';
 import { daysBetween, manilaDateTime, manilaDay, startOfManilaDay } from '@/domain/time';
 import { checkEdit, monthClosed } from './cash';
@@ -95,7 +95,9 @@ export async function placeOrder(ctx: Ctx, input: PlaceOrderInput) {
       discount = v.discount;
       voucherId = v.voucherId!;
     }
-    const total = priced.total - discount;
+    // Totals are whole pesos. The round-up rides on the services, so gross − discounts still equals the total.
+    const total = roundUpPeso(priced.total - discount);
+    const roundUp = total - (priced.total - discount);
     if (pay.method === 'split' && pay.gcash > total)
       return error(`GCash can be at most ${peso(total)}`, 'That’s the whole order. Cash covers the rest; change comes only from cash.', 'gcash');
 
@@ -106,7 +108,7 @@ export async function placeOrder(ctx: Ctx, input: PlaceOrderInput) {
         number: input.number,
         customerId,
         status: 'received',
-        services: priced.services,
+        services: priced.services + roundUp,
         discount,
         voucherId,
         addOnFee: priced.addOnFee,
@@ -209,7 +211,8 @@ export async function editOrder(ctx: Ctx, input: EditOrderInput) {
     const added = swap && wanted ? await applyVoucher(tx, wanted, o.customerId, priced.total, o.createdAt) : null;
     if (added && !added.ok) return error(added.reason, added.detail, 'voucher');
     if (added?.ok) discount = added.discount;
-    const total = priced.total - discount;
+    const total = roundUpPeso(priced.total - discount);
+    const roundUp = total - (priced.total - discount);
     const paid = await paidOn(tx, o.id);
     if (total < paid && !added) return error(`${peso(paid)} has already been paid on ${no}`, `The new total, ${peso(total)}, can’t be less. Fix the payment first.`, 'lines');
     // A voucher added to a paid order means the customer paid that much less: the latest payments come down to match,
@@ -235,7 +238,7 @@ export async function editOrder(ctx: Ctx, input: EditOrderInput) {
     if (!changed) return success({ orderId: o.id }, 'Nothing changed');
     await tx.delete(orderLine).where(eq(orderLine.orderId, o.id));
     await tx.insert(orderLine).values(priced.lines.map((l) => ({ ...l, orderId: o.id })));
-    await tx.update(order).set({ services: priced.services, discount, addOnFee: priced.addOnFee, total, pickupOn, instructions, voucherId: newVoucher?.id ?? null }).where(eq(order.id, o.id));
+    await tx.update(order).set({ services: priced.services + roundUp, discount, addOnFee: priced.addOnFee, total, pickupOn, instructions, voucherId: newVoucher?.id ?? null }).where(eq(order.id, o.id));
     const use = and(eq(voucherUse.orderId, o.id), isNull(voucherUse.releasedAt));
     if (keepVoucher) await tx.update(voucherUse).set({ discount }).where(use);
     else if (v) await tx.update(voucherUse).set({ releasedAt: ctx.now }).where(use);
@@ -643,6 +646,8 @@ export async function getOrder(db: Db, orderId: string) {
     customerId: c.id,
     customerPhone: c.phone,
     services: row.o.services,
+    /** What the total was rounded up by to reach a whole peso: services beyond the lines' own amounts. */
+    roundUp: lines.length ? Math.max(0, row.o.services - lines.reduce((t, l) => t + l.amount, 0)) : 0,
     discount: row.o.discount,
     addOnFee: row.o.addOnFee,
     kg: Math.round(lines.filter((l) => l.unit === 'kg').reduce((t, l) => t + l.quantity * 100, 0)) / 100,

@@ -29,6 +29,7 @@ export function slipText(o: OrderDetail, addOnLabel: string) {
     lines: o.lines.map((l) => ({ id: l.id, name: describeLoad([l]), amount: peso(l.amount) })),
     addOn: [addOnLabel, peso(o.addOnFee)] as const,
     voucher: o.discount > 0 ? ([`Voucher ${o.voucherCode}`, `−${peso(o.discount)}`] as const) : null,
+    roundUp: o.roundUp > 0 ? (['Rounded up', `+${peso(o.roundUp)}`] as const) : null,
     total: ['TOTAL', peso(o.total)] as const,
     paid: o.paid > 0 ? ([paidBy(o), peso(o.paid)] as const) : null,
     // A voided order owes nothing because it was refunded, not because it was paid.
@@ -55,6 +56,7 @@ export function slipEscpos(o: OrderDetail, addOnLabel: string, part: PrintPart, 
     for (const l of t.lines) r.row(l.name, l.amount);
     r.row(...t.addOn);
     if (t.voucher) r.row(...t.voucher);
+    if (t.roundUp) r.row(...t.roundUp);
     r.bold().row(...t.total).bold(false);
     if (t.paid) r.row(...t.paid);
     r.bold().row(...t.band).bold(false).rule().para(t.taken).blank().center().para(t.footer).left();

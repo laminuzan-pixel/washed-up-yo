@@ -76,6 +76,12 @@ export function BagTag({
                 <span>−{peso(voucher.discount)}</span>
               </p>
             )}
+            {total > quote.total - (voucher?.discount ?? 0) && (
+              <p className={`${row} text-ink-muted`}>
+                <span>Rounded up</span>
+                <span>+{peso(total - (quote.total - (voucher?.discount ?? 0)))}</span>
+              </p>
+            )}
           </div>
           <button type="button" onClick={() => go('name')} aria-current={step === 'name' ? 'step' : undefined} className={`${slot} ${slotTone(step === 'name')} ${slotButton}`}>
             <SlotText on={step === 'name'} title="2 · Customer" value={customer} />

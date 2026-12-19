@@ -23,7 +23,7 @@ describe('owners fixing an order’s voucher', () => {
     const { shop, orderId, fix } = await shopWithOrder();
     expect(dataOf(await fix('ten')) && (await getOrder(shop.db, orderId))).toMatchObject({ voucherCode: 'TEN', total: 15100 });
     dataOf(await fix('HALF'));
-    expect(await getOrder(shop.db, orderId)).toMatchObject({ voucherCode: 'HALF', total: 8050 });
+    expect(await getOrder(shop.db, orderId)).toMatchObject({ voucherCode: 'HALF', total: 8100 }); // ₱80.50, rounded up
     // TEN's use was given back, so Rey can still use it: once per customer counts live uses only.
     dataOf(await fix('TEN'));
     dataOf(await fix(''));
@@ -43,11 +43,11 @@ describe('owners fixing an order’s voucher', () => {
     const { shop, orderId, fix } = await shopWithOrder();
     for (let i = 0; i < 2; i++) dataOf(await advanceOrder(shop.ctx(shop.vangie), { orderId }));
     dataOf(await payAndRelease(shop.ctx(shop.vangie), { orderId, method: 'split', gcash: 10000, offered: 6100 }));
-    expect(await fix('HALF')).toMatchObject({ kind: 'success', title: 'WUY-00001 updated · ₱80.50', detail: 'HALF applied. The payment went down by ₱80.50 to match.' });
+    expect(await fix('HALF')).toMatchObject({ kind: 'success', title: 'WUY-00001 updated · ₱81.00', detail: 'HALF applied. The payment went down by ₱80.00 to match.' });
     const o = (await getOrder(shop.db, orderId))!;
-    // ₱61 cash is gone and ₱19.50 came off the GCash: ₱80.50 paid on an ₱80.50 order, still collected.
-    expect(o).toMatchObject({ status: 'collected', total: 8050, due: 0 });
-    expect(o.payments.map((p) => [p.method, p.amount])).toEqual([['gcash', 8050]]);
+    // ₱80.50 rounds up to ₱81. ₱61 cash is gone and ₱19 came off the GCash: ₱81 paid on an ₱81 order, still collected.
+    expect(o).toMatchObject({ status: 'collected', total: 8100, due: 0 });
+    expect(o.payments.map((p) => [p.method, p.amount])).toEqual([['gcash', 8100]]);
     // Staff still can’t fix a collected order at all.
     expect(await fix('HALF', shop.vangie)).toMatchObject({ kind: 'error', title: 'WUY-00001 is Collected' });
   });

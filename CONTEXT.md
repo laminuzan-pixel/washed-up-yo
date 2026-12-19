@@ -48,6 +48,10 @@ _Avoid_: Timestamps
 Orders moved to Ready on a given day, with their kilos; a move that is undone doesn't count. The measure of the work staff finished that day, apart from the orders taken in.
 _Avoid_: Done, finished, processed
 
+**Round-up**:
+What an order's total goes up by to reach a whole peso: a total with any centavos rounds up to the next peso. Shown as "Rounded up" on the bag tag, order and receipt, and counted with the services, so gross sales minus voucher discounts still equals the total.
+_Avoid_: Rounding fee, adjustment
+
 **Order number**:
 The order's permanent sequential number (WUY-00001), printed on the receipt and the bag tag.
 

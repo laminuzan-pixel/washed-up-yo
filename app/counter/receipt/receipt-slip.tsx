@@ -47,6 +47,7 @@ export function ReceiptSlip({ order: o, addOnLabel, preview }: { order: OrderDet
           ))}
           <Row className={row} pair={t.addOn} />
           {t.voucher && <Row className={row} pair={t.voucher} />}
+          {t.roundUp && <Row className={row} pair={t.roundUp} />}
           <Row className={`${row} text-[13px] font-bold`} pair={t.total} />
           {t.paid && <Row className={row} pair={t.paid} />}
           <Row className={`${row} mt-[1mm] bg-black px-[1.2mm] py-[.8mm] font-bold text-white [print-color-adjust:exact]`} pair={t.band} />

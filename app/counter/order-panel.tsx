@@ -107,6 +107,12 @@ export function OrderPanel({
                 <span>−{peso(o.discount)}</span>
               </li>
             )}
+            {o.roundUp > 0 && (
+              <li className="flex justify-between gap-2 text-black/70">
+                <span>Rounded up</span>
+                <span>+{peso(o.roundUp)}</span>
+              </li>
+            )}
           </ul>
           <dl className="mt-3 space-y-1 border-t border-black/10 pt-3">
             <Row label="Total" value={peso(o.total)} strong />

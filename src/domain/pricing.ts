@@ -43,6 +43,9 @@ export function priceOrder(services: PriceableService[], brackets: Bracket[], li
   return { lines: priced, kg, services: servicesTotal, addOnFee: fee, total: servicesTotal + fee };
 }
 
+/** Order totals are whole pesos: a total with any centavos rounds up to the next peso. */
+export const roundUpPeso = (amount: number) => Math.ceil(amount / 100) * 100;
+
 export type OrderStatus = 'received' | 'washing' | 'ready' | 'collected' | 'voided';
 export const statusLabel: Record<OrderStatus, string> = {
   received: 'Received',

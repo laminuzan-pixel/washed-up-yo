@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { addToTag, pressKey, previewSplit } from '@/domain/intake';
 import { peso } from '@/domain/money';
-import { priceOrder, type Bracket, type PriceableService } from '@/domain/pricing';
+import { priceOrder, roundUpPeso, type Bracket, type PriceableService } from '@/domain/pricing';
 import { shortDay } from '@/domain/time';
 import type { CommandResult } from '@/domain/result';
 import type { CustomerSummary } from '@/modules/customers';
@@ -122,7 +122,7 @@ export function NewOrderFlow({
   }, [voucherKey, code, customerId, quote.total, checkVoucher]);
   const voucher = voucherKey && checked?.for === voucherKey ? checked.result : null;
   const discount = voucher?.ok ? voucher.discount : 0;
-  const total = quote.total - discount;
+  const total = roundUpPeso(quote.total - discount);
   const pay = previewPayment(amount, total);
   const split = previewSplit(gcash, amount, total);
 
