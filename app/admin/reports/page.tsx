@@ -13,6 +13,7 @@ import {
   kilosAndMix,
   missingOr,
   orderPatterns,
+  ordersWashed,
   ownerBalanceTrend,
   payrollShare,
   profitByMonth,
@@ -186,13 +187,14 @@ async function Money({ db, r, period, today, missing }: P) {
 async function Operations({ db, r, now }: P) {
   const b = bucketFor(r);
   const prev = previous(r);
-  const [kilos, prevKilos, patterns, prevPatterns, customers, aging] = await Promise.all([
+  const [kilos, prevKilos, patterns, prevPatterns, customers, aging, washed] = await Promise.all([
     kilosAndMix(db, r, b),
     kilosAndMix(db, prev, bucketFor(prev)),
     orderPatterns(db, r),
     orderPatterns(db, prev),
     customerMix(db, r, b, 5),
     unpaidAging(db, now),
+    ordersWashed(db, r, b),
   ]);
   const kgOf = (k: typeof kilos) => Math.round(k.rows.reduce((n, x) => n + x.kg * 100, 0)) / 100;
   const kg = kgOf(kilos);
@@ -204,12 +206,15 @@ async function Operations({ db, r, now }: P) {
   const busiest = patterns.byHour.reduce((a, h) => (h.orders > a.orders ? h : a), patterns.byHour[0]);
   const ageMax = Math.max(...aging.bands.map((x) => x.amount));
   const kgText = (n: number) => `${n.toLocaleString('en-PH', { maximumFractionDigits: 2 })} kg`;
+  const washedMax = niceMax(Math.max(...washed.rows.map((x) => x.orders)));
+  const per = b === 'day' ? 'by day' : 'by month';
 
   return (
     <>
       <section className={s.card} aria-label="Operations this period">
         <div className={s.totals}>
-          <Total label="Kilos washed" value={kgText(kg)} note={change(kg, kgOf(prevKilos), prev)} />
+          <Total label="Kilos taken in" value={kgText(kg)} note={change(kg, kgOf(prevKilos), prev)} />
+          <Total label="Orders washed" value={String(washed.orders)} note={`${kgText(washed.kg)} moved to Ready`} />
           <Total label="Orders" value={String(patterns.orders)} note={change(patterns.orders, prevPatterns.orders, prev)} />
           <Total label="Average order" value={peso(patterns.averageOrderValue)} note="net sales ÷ orders" />
           <Total label="Customers" value={String(customers.totals.customers)} note={`${customers.totals.new} new, ${customers.totals.returning} came back`} />
@@ -236,6 +241,17 @@ async function Operations({ db, r, now }: P) {
             even
             bars={patterns.byWeekday.map((w) => ({ label: w.label, h: pct(w.orders, weekMax), value: String(w.orders) }))}
           />
+        </Card>
+
+        <Card id="washed-h" title={`Orders washed ${per}`} note={`${plural(washed.orders, 'order')}, ${kgText(washed.kg)}`} wide>
+          <BarChart
+            label={`Orders washed ${per}: ${washed.rows.map((x) => `${bucketLabel(x.bucket)} ${x.orders}`).join(', ')}.`}
+            grid={gridOf(washedMax, count)}
+            small
+            bars={washed.rows.map((x) => ({ label: x.bucket, h: pct(x.orders, washedMax), title: `${bucketLabel(x.bucket)}: ${plural(x.orders, 'order')}, ${kgText(x.kg)}` }))}
+            x={sparseLabels(washed.rows.map((x) => x.bucket))}
+          />
+          <p className={s.hint}>Counted on the day an order was moved to Ready.</p>
         </Card>
 
         <Card id="hours-h" title="Orders by hour taken" note={busiest?.orders ? `busiest at ${busiest.label.replace(/(am|pm)$/, ' $1').toUpperCase()}` : undefined} wide>

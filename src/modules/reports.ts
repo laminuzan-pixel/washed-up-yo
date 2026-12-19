@@ -1,6 +1,6 @@
 // Reports: read-only queries behind the Today page and every report. All money in centavos, dates Manila days.
 import { and, asc, desc, eq, gte, inArray, lt, lte, ne, sql } from 'drizzle-orm';
-import { attendance, cashClosing, customer, expense, expenseCategory, order, orderLine, payment, payrollRun, profitAllocation, staff, voucher } from '@/db/schema';
+import { attendance, cashClosing, customer, expense, expenseCategory, order, orderLine, orderStatusChange, payment, payrollRun, profitAllocation, staff, voucher } from '@/db/schema';
 import type { Db } from '@/db/types';
 import { peso } from '@/domain/money';
 import { addDays, daysBetween, manilaDay, monthName, payPeriod, shortDay, startOfManilaDay } from '@/domain/time';
@@ -135,6 +135,38 @@ export async function kilosAndMix(db: Db, r: Range, b: Bucket) {
     return row as { bucket: string; kg: number; pieces: number } & Record<string, number>;
   });
   return { services, rows };
+}
+
+/**
+ * Orders washed: laundry orders moved to Ready in the range, counted on the day of their latest move to Ready, with
+ * their kilos. An undone move to Ready doesn't count; undoing a release (back to Ready) isn't a wash. Voided orders are left out.
+ */
+export async function ordersWashed(db: Db, r: Range, b: Bucket) {
+  const moves = await db
+    .select({ orderId: orderStatusChange.orderId, from: orderStatusChange.from, to: orderStatusChange.to, kind: orderStatusChange.kind, at: orderStatusChange.createdAt })
+    .from(orderStatusChange)
+    .innerJoin(order, eq(order.id, orderStatusChange.orderId))
+    .where(
+      and(
+        eq(order.kind, 'laundry'),
+        ne(order.status, 'voided'),
+        gte(orderStatusChange.createdAt, startOfManilaDay(r.from)),
+        sql`((${orderStatusChange.kind} = 'advance' and ${orderStatusChange.to} = 'ready') or (${orderStatusChange.kind} = 'undo' and ${orderStatusChange.from} = 'ready'))`,
+      ),
+    )
+    .orderBy(asc(orderStatusChange.id));
+  const readyOn = new Map<string, string | null>();
+  for (const m of moves) readyOn.set(m.orderId, m.kind === 'advance' ? manilaDay(m.at) : null);
+  const washed = [...readyOn].filter((x): x is [string, string] => !!x[1] && x[1] >= r.from && x[1] <= r.to);
+  const kgLines = washed.length
+    ? await db.select({ orderId: orderLine.orderId, quantity: orderLine.quantity }).from(orderLine).where(and(inArray(orderLine.orderId, washed.map((x) => x[0])), eq(orderLine.unit, 'kg')))
+    : [];
+  const kgOf = (ids: Set<string>) => Math.round(sum(kgLines.filter((l) => ids.has(l.orderId)), (l) => l.quantity * 100)) / 100;
+  const rows = bucketsIn(r, b).map((k) => {
+    const ids = new Set(washed.filter((x) => bucketOf(x[1], b) === k).map((x) => x[0]));
+    return { bucket: k, orders: ids.size, kg: kgOf(ids) };
+  });
+  return { orders: washed.length, kg: kgOf(new Set(washed.map((x) => x[0]))), rows };
 }
 
 const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];

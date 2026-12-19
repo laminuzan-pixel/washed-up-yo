@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { recordAdjustment, recordRemittance, setGcashOwner } from '@/modules/cash';
 import { adjustCustomerBalance } from '@/modules/customers';
 import { listCategories, recordExpense } from '@/modules/expenses';
-import { getOrder, voidOrder } from '@/modules/orders';
+import { advanceOrder, getOrder, payAndRelease, undoStatusChange, voidOrder } from '@/modules/orders';
 import { takePayment } from '@/modules/payments';
 import {
   bucketFor,
@@ -13,6 +13,7 @@ import {
   kilosAndMix,
   missingOr,
   orderPatterns,
+  ordersWashed,
   ownerBalanceTrend,
   payrollShare,
   profitByMonth,
@@ -23,7 +24,7 @@ import {
   voucherReport,
 } from '@/modules/reports';
 import { saveVoucher } from '@/modules/vouchers';
-import { counterShop } from './counter';
+import { counterShop, voidConfirmed } from './counter';
 import { dataOf } from './harness';
 
 const NOV = { from: '2026-11-01', to: '2026-11-30' };
@@ -39,7 +40,7 @@ async function reportShop() {
   shop.setNow('2026-11-13T10:00:00+08:00');
   const rey1 = dataOf(await shop.order('rey', { Regular: 12 }, { voucherCode: 'SAVE50', payment: { method: 'cash' } }));
   shop.setNow('2026-11-13T15:30:00+08:00');
-  dataOf(await shop.order('ana', { White: 5 }, { payment: { method: 'gcash' } }));
+  const ana = dataOf(await shop.order('ana', { White: 5 }, { payment: { method: 'gcash' } }));
   shop.setNow('2026-11-14T10:15:00+08:00');
   const reyId = (await getOrder(shop.db, rey1.orderId))!.customerId;
   const rey2 = dataOf(await shop.order('rey', { Regular: 10 }, { customer: { id: reyId } }));
@@ -48,7 +49,7 @@ async function reportShop() {
   dataOf(await voidOrder(shop.ctx(shop.jake), { orderId: jobel.orderId, reason: 'Duplicate', confirmToken: ask.kind === 'confirm' ? ask.token : '' }));
   dataOf(await recordExpense(shop.ctx(shop.vangie), { categoryId: cats['Plastic bags'], description: 'Plastic', amount: 63500, paidBy: 'shop' }));
   dataOf(await recordExpense(shop.ctx(shop.jake), { categoryId: cats.Rent, description: 'Rent', amount: 100000, paidBy: 'shop', orInvoiceNo: 'R-1' }));
-  return { ...shop, reyId, rey2 };
+  return { ...shop, reyId, rey1, ana, rey2 };
 }
 
 describe('report building blocks', () => {
@@ -106,6 +107,45 @@ describe('operations and customer reports', () => {
       { bucket: '2026-11-13', Regular: 12, White: 5, kg: 17, pieces: 0 },
       { bucket: '2026-11-14', Regular: 10, White: 0, kg: 10, pieces: 0 },
     ]);
+  });
+
+  it('counts orders washed on the day they were last moved to Ready, with their kilos', async () => {
+    const shop = await reportShop();
+    const staff = () => shop.ctx(shop.vangie); // a fresh context per step: it carries the clock
+    const ready = async (orderId: string) => {
+      dataOf(await advanceOrder(staff(), { orderId }));
+      dataOf(await advanceOrder(staff(), { orderId }));
+    };
+    // Nov 14: rey's 12 kg (taken in Nov 13) is washed. ana's 5 kg is moved to Ready by mistake and undone.
+    shop.setNow('2026-11-14T16:00:00+08:00');
+    const ana5 = shop.ana.orderId;
+    await ready(shop.rey1.orderId);
+    dataOf(await advanceOrder(staff(), { orderId: ana5 }));
+    dataOf(await advanceOrder(staff(), { orderId: ana5 }));
+    shop.tick(5);
+    dataOf(await undoStatusChange(staff(), { orderId: ana5 }));
+    // Nov 15: ana's 5 kg is washed for real; rey's 10 kg is washed, released, and the release undone (not a second wash).
+    shop.setNow('2026-11-15T11:00:00+08:00');
+    dataOf(await advanceOrder(staff(), { orderId: ana5 }));
+    await ready(shop.rey2.orderId);
+    dataOf(await payAndRelease(staff(), { orderId: shop.rey2.orderId, method: 'cash' }));
+    shop.tick(5);
+    dataOf(await undoStatusChange(staff(), { orderId: shop.rey2.orderId }));
+    // A voided order doesn't count even once it reached Ready.
+    const mae = dataOf(await shop.order('mae', { Regular: 2 }));
+    await ready(mae.orderId);
+    dataOf(await voidConfirmed(shop.ctx(shop.jake), { orderId: mae.orderId, reason: 'Wrong customer' }));
+
+    expect(await ordersWashed(shop.db, { from: '2026-11-13', to: '2026-11-15' }, 'day')).toEqual({
+      orders: 3,
+      kg: 27,
+      rows: [
+        { bucket: '2026-11-13', orders: 0, kg: 0 },
+        { bucket: '2026-11-14', orders: 1, kg: 12 },
+        { bucket: '2026-11-15', orders: 2, kg: 15 },
+      ],
+    });
+    expect(await ordersWashed(shop.db, { from: '2026-11-14', to: '2026-11-14' }, 'day')).toMatchObject({ orders: 1, kg: 12 });
   });
 
   it('gives the average order value and the busiest days and hours', async () => {
