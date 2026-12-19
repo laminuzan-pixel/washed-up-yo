@@ -2,7 +2,9 @@ import Link from 'next/link';
 import { orderNumber } from '@/domain/pricing';
 import { minus, peso } from '@/domain/money';
 import { manilaDay, monthName, shortDay } from '@/domain/time';
+import { drawerFor } from '@/modules/cash';
 import { listExpenses } from '@/modules/expenses';
+import { ownerBalances } from '@/modules/owners';
 import { grossPayroll } from '@/modules/payroll';
 import {
   bucketFor,
@@ -20,6 +22,7 @@ import {
   salesSummary,
   salesVsExpenses,
   unpaidAging,
+  unpaidIn,
   voucherReport,
   type Range,
 } from '@/modules/reports';
@@ -88,10 +91,10 @@ export default async function Reports({ searchParams }: { searchParams: Promise<
 
 type P = { db: Db; r: Range; period: Period; today: string; now: Date; missing: Awaited<ReturnType<typeof missingOr>> };
 
-async function Money({ db, r, period, today, missing }: P) {
+async function Money({ db, r, period, today, now, missing }: P) {
   const b = bucketFor(r);
   const prev = previous(r);
-  const [sales, prevSales, vouchers, exp, expenses, payroll, trend, months, methods] = await Promise.all([
+  const [sales, prevSales, vouchers, exp, expenses, payroll, trend, months, methods, unpaid, drawer, owners] = await Promise.all([
     salesSummary(db, r),
     salesSummary(db, prev),
     voucherReport(db, r),
@@ -101,6 +104,9 @@ async function Money({ db, r, period, today, missing }: P) {
     salesVsExpenses(db, r, b),
     profitByMonth(db, fourMonthsTo(r.to)),
     cashVsGcash(db, r, b),
+    unpaidIn(db, r),
+    drawerFor(db, now),
+    ownerBalances(db),
   ]);
   const net = running(trend.map((x) => x.net));
   const spent = running(trend.map((x) => x.expenses));
@@ -118,12 +124,24 @@ async function Money({ db, r, period, today, missing }: P) {
   return (
     <>
       <section className={s.card} aria-label="Money this period">
-        <div className={s.totals}>
+        <div className={`${s.totals} ${c.totals4}`}>
           <Total label="Gross sales" value={peso(sales.gross)} note={plural(sales.orders, 'order')} />
           <Total label="Voucher discounts" value={minus(sales.discounts)} note={plural(vouchers.withVoucher.orders, 'order')} />
           <Total label="Net sales" value={peso(sales.net)} note={change(sales.net, prevSales.net, prev)} />
+          <Total label="Collected" value={peso(cash + gcash)} note="includes payments on earlier orders" />
+          <Total label="Unpaid" value={peso(unpaid.amount)} note={`still owed on ${plural(unpaid.orders, 'order')} from these dates`} warn={unpaid.amount > 0} />
           <Total label="Expenses" value={peso(exp.total)} note={`${plural(expenses.length, 'expense')}, ${missing.length} missing an OR`} />
-          <Total label={r.to === today ? 'Profit so far' : 'Profit'} value={signedPeso(profit)} note={`${peso(cash + gcash)} collected, less expenses and ${peso(payroll)} payroll`} warn={profit < 0} />
+          <Total label={r.to === today ? 'Profit so far' : 'Profit'} value={signedPeso(profit)} note={`collected, less expenses and ${peso(payroll)} payroll`} warn={profit < 0} />
+        </div>
+      </section>
+
+      <section className={s.card} aria-label="On hand right now">
+        <p className={s.eyebrow}>On hand right now</p>
+        <div className={s.totals}>
+          <Total label="Drawer cash" value={peso(drawer.expected)} note="expected in the drawer now" />
+          {owners.map((o) => (
+            <Total key={o.ownerId} label={o.name} value={peso(Math.abs(o.balance))} note={o.text} />
+          ))}
         </div>
       </section>
 

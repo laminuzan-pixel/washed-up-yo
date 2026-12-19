@@ -21,6 +21,7 @@ import {
   salesVsExpenses,
   todayFigures,
   unpaidAging,
+  unpaidIn,
   voucherReport,
 } from '@/modules/reports';
 import { saveVoucher } from '@/modules/vouchers';
@@ -84,6 +85,16 @@ describe('money reports', () => {
       { bucket: '2026-11-13', cash: 33200, gcash: 21100 },
       { bucket: '2026-11-14', cash: 0, gcash: 0 },
     ]);
+  });
+
+  it('shows what is still owed on orders from the dates, leaving out voided orders and old balances', async () => {
+    const shop = await reportShop();
+    dataOf(await adjustCustomerBalance(shop.ctx(shop.jake), { customerId: shop.reyId, amount: 45000, reason: 'Old workbook' }));
+    // Nov 13's two orders are paid; rey's ₱322 from Nov 14 is not; jobel's is voided.
+    expect(await unpaidIn(shop.db, { from: '2026-11-13', to: '2026-11-14' })).toEqual({ orders: 1, amount: 32200 });
+    expect(await unpaidIn(shop.db, { from: '2026-11-13', to: '2026-11-13' })).toEqual({ orders: 0, amount: 0 });
+    dataOf(await takePayment(shop.ctx(shop.vangie), { orderId: shop.rey2.orderId, method: 'cash', offered: 10000 }));
+    expect(await unpaidIn(shop.db, NOV)).toEqual({ orders: 1, amount: 22200 });
   });
 
   it('breaks expenses down by group and category', async () => {

@@ -40,12 +40,23 @@ export default function ReportsLoading() {
         }
       >
         <section className={s.card}>
-          <div className={s.totals}>
+          <div className={`${s.totals} ${c.totals4}`}>
             <TotalSkeleton label="Gross sales" value={8} note={9} peso />
             <TotalSkeleton label="Voucher discounts" value={6} note={8} peso />
             <TotalSkeleton label="Net sales" value={8} note={16} peso />
+            <TotalSkeleton label="Collected" value={8} note="includes payments on earlier orders" peso />
+            <TotalSkeleton label="Unpaid" value={6} note={24} peso />
             <TotalSkeleton label="Expenses" value={8} note={22} peso />
-            <TotalSkeleton label="Profit so far" value={8} note={24} note2={14} peso pesoNote />
+            <TotalSkeleton label="Profit so far" value={8} note={24} note2={14} peso />
+          </div>
+        </section>
+
+        <section className={s.card}>
+          <p className={s.eyebrow}>On hand right now</p>
+          <div className={s.totals}>
+            <TotalSkeleton label="Drawer cash" value={8} note="expected in the drawer now" peso />
+            <TotalSkeleton label={x[0]} value={8} note={20} peso />
+            <TotalSkeleton label={x[0]} value={8} note={20} peso />
           </div>
         </section>
 

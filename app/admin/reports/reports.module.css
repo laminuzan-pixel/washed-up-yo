@@ -61,6 +61,8 @@
 @media (min-width: 1024px) {
   .grid2 { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
   .wide { grid-column: 1 / -1; }
+  /* Seven money totals read as 4 + 3 instead of leaving the last one alone. */
+  .totals4 { grid-template-columns: repeat(4, 1fr); }
   .plot { height: 240px; }
   .plotSm { height: 170px; }
   .xDense span:nth-child(even) { visibility: visible; }

@@ -225,6 +225,16 @@ export async function customerMix(db: Db, r: Range, b: Bucket, top = 10) {
 }
 
 /** What's still owed, aged from the order date: 0–7, 8–30 and 30+ days. Voided orders are left out. */
+/** Unpaid: what is still owed today on laundry orders taken in the range (voided orders and old balances left out). */
+export async function unpaidIn(db: Db, r: Range) {
+  const rows = await db
+    .select({ due: sql<number>`(${order.total} - coalesce((select sum(p.amount) from payment p where p.order_id = "order".id), 0))::int` })
+    .from(order)
+    .where(and(eq(order.kind, 'laundry'), ne(order.status, 'voided'), gte(order.businessDay, r.from), lte(order.businessDay, r.to)));
+  const owing = rows.filter((o) => o.due > 0);
+  return { orders: owing.length, amount: sum(owing, (o) => o.due) };
+}
+
 export async function unpaidAging(db: Db, now: Date) {
   const today = manilaDay(now);
   const rows = await db
