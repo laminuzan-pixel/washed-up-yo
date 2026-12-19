@@ -1,9 +1,25 @@
 'use server';
 // The order panel's actions for an owner on their own login (same commands as the counter, as the owner).
 import { revalidatePath } from 'next/cache';
-import { advanceOrder, editOrder, moveOrders, payAndRelease, releaseOrder, undoStatusChange, voidOrder, type EditOrderInput } from '@/modules/orders';
+import { searchCustomers } from '@/modules/customers';
+import {
+  advanceOrder,
+  editOrder,
+  editOrderDates,
+  moveOrders,
+  payAndRelease,
+  placeOwnOrder,
+  releaseOrder,
+  undoStatusChange,
+  voidOrder,
+  type EditOrderInput,
+  type OrderDatesInput,
+  type PlaceOrderInput,
+  type ReleaseInput,
+} from '@/modules/orders';
 import { editPayment, takePayment, type PaymentInput } from '@/modules/payments';
 import { requireOwner } from '@/server/session';
+import { checkVoucherCode } from '@/modules/vouchers';
 
 async function asOwner<T>(fn: (ctx: Awaited<ReturnType<typeof requireOwner>>) => Promise<T>) {
   const r = await fn(await requireOwner());
@@ -31,7 +47,7 @@ export async function releaseAction(input: { orderId: string; idempotencyKey?: s
   return asOwner((ctx) => releaseOrder(ctx, input));
 }
 
-export async function payAndReleaseAction(input: PaymentInput) {
+export async function payAndReleaseAction(input: ReleaseInput) {
   return asOwner((ctx) => payAndRelease(ctx, input));
 }
 
@@ -45,4 +61,22 @@ export async function editPaymentAction(input: { paymentId: string; amount: numb
 
 export async function editOrderAction(input: EditOrderInput) {
   return asOwner((ctx) => editOrder(ctx, input));
+}
+
+export async function editOrderDatesAction(input: OrderDatesInput) {
+  return asOwner((ctx) => editOrderDates(ctx, input));
+}
+
+// ── New order from the dashboard ──────────────────────────────────────────
+export async function placeOrderAction(input: PlaceOrderInput) {
+  return asOwner((ctx) => placeOwnOrder(ctx, input));
+}
+
+export async function checkVoucherAction(input: { code: string; customerId: string | null; total: number }) {
+  const { db, now } = await requireOwner();
+  return checkVoucherCode(db, { code: input.code, customerId: input.customerId, total: input.total, now });
+}
+
+export async function searchCustomersAction(query: string) {
+  return searchCustomers((await requireOwner()).db, String(query ?? ''));
 }

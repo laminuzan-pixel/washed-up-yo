@@ -49,3 +49,6 @@ export function shortDay(day: string): string {
 export function monthName(month: string, year = true): string {
   return new Date(`${month}-01T00:00:00Z`).toLocaleDateString('en-US', { timeZone: 'UTC', month: 'long', ...(year ? { year: 'numeric' } : {}) });
 }
+
+/** The choices for approving part of a shift's overtime: every 30 minutes below it, then all of it (100 → 30, 60, 90, 100). */
+export const overtimeSteps = (extra: number) => [...Array.from({ length: Math.ceil(extra / 30) - 1 }, (_, i) => (i + 1) * 30), extra];

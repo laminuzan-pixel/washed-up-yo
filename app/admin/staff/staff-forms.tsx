@@ -160,7 +160,7 @@ export function SetActive({ staff, active, label }: { staff: Person; active: boo
 }
 
 // ── Attendance ────────────────────────────────────────────────────────────
-/** "Approve 1h 15m": approves all the time after the shift. Fewer minutes go through Correct. */
+/** "Approve 1h 15m": approves all the time after the shift. Less goes through the "Approve less" dialog. */
 export function ApproveOvertime({ attendanceId, minutes, label }: { attendanceId: string; minutes: number; label: string }) {
   const router = useRouter();
   const { run, pending } = useCommand(approveOvertimeAction);
@@ -175,6 +175,32 @@ export function ApproveOvertime({ attendanceId, minutes, label }: { attendanceId
     >
       Approve {label}
     </button>
+  );
+}
+
+/** Approve part of a shift's overtime: one of the choices (30-minute steps, or all of it). Saved choices can be changed. */
+export function OvertimeForm({ attendanceId, approved, options, closeHref }: { attendanceId: string; approved: number; options: { minutes: number; label: string }[]; closeHref: string }) {
+  const router = useRouter();
+  const [picked, setPicked] = useState(approved);
+  const { run, pending, errors } = useCommand(approveOvertimeAction);
+  async function submit(e: React.FormEvent) {
+    e.preventDefault();
+    if (picked !== approved && (await run({ attendanceId, minutes: picked }))?.kind !== 'success') return;
+    router.push(closeHref, { scroll: false });
+    router.refresh();
+  }
+  return (
+    <form onSubmit={submit} className={s.form} aria-label="Approve overtime">
+      <div className={s.chips} role="group" aria-label="Overtime to approve">
+        {options.map((o) => (
+          <button key={o.minutes} type="button" className={s.chip} aria-pressed={picked === o.minutes} onClick={() => setPicked(o.minutes)}>
+            {o.label}
+          </button>
+        ))}
+      </div>
+      <FieldError error={errors.minutes} />
+      <Foot closeHref={closeHref} pending={pending} label="Save" />
+    </form>
   );
 }
 

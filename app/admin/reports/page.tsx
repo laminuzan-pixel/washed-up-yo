@@ -2,7 +2,9 @@ import Link from 'next/link';
 import { orderNumber } from '@/domain/pricing';
 import { minus, peso } from '@/domain/money';
 import { manilaDay, monthName, shortDay } from '@/domain/time';
+import { drawerFor } from '@/modules/cash';
 import { listExpenses } from '@/modules/expenses';
+import { ownerBalances } from '@/modules/owners';
 import { grossPayroll } from '@/modules/payroll';
 import {
   bucketFor,
@@ -13,12 +15,14 @@ import {
   kilosAndMix,
   missingOr,
   orderPatterns,
+  ordersWashed,
   ownerBalanceTrend,
   payrollShare,
   profitByMonth,
   salesSummary,
   salesVsExpenses,
   unpaidAging,
+  unpaidIn,
   voucherReport,
   type Range,
 } from '@/modules/reports';
@@ -54,6 +58,7 @@ type Db = Awaited<ReturnType<typeof requireOwner>>['db'];
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
 const signedPeso = (n: number) => (n < 0 ? minus(-n) : peso(n));
 const count = (v: number) => String(Math.round(v));
+const kgText = (n: number) => `${n.toLocaleString('en-PH', { maximumFractionDigits: 2 })} kg`;
 
 /** Month bars' labels: "Aug", and "Nov so far" for a month still running. */
 const monthBar = (month: string, today: string) => `${monthName(month, false).slice(0, 3)}${month === today.slice(0, 7) ? ' so far' : ''}`;
@@ -65,10 +70,18 @@ export default async function Reports({ searchParams }: { searchParams: Promise<
   const tab: Tab = TABS.some(([k]) => k === q.tab) ? (q.tab as Tab) : 'money';
   const period = periodOf(q, today);
   const r = { from: period.from, to: period.to };
-  const missing = await missingOr(db, r);
+  const [missing, sales, washed] = await Promise.all([missingOr(db, r), salesSummary(db, r), ordersWashed(db, r, bucketFor(r))]);
   const args = { db, r, period, today, now, missing };
+  const headline = (
+    <section className={s.card} aria-label="Headline numbers this period">
+      <div className={s.totals}>
+        <Total label="Net sales" value={peso(sales.net)} note={`${plural(sales.orders, 'order')} taken in, after vouchers`} />
+        <Total label="Orders washed" value={String(washed.orders)} note={`${kgText(washed.kg)} moved to Ready`} />
+      </div>
+    </section>
+  );
   return (
-    <ReportsPage tab={tab} period={period} missing={missing.length}>
+    <ReportsPage tab={tab} period={period} missing={missing.length} headline={headline}>
       {tab === 'money' && <Money {...args} />}
       {tab === 'operations' && <Operations {...args} />}
       {tab === 'people' && <People {...args} />}
@@ -78,10 +91,10 @@ export default async function Reports({ searchParams }: { searchParams: Promise<
 
 type P = { db: Db; r: Range; period: Period; today: string; now: Date; missing: Awaited<ReturnType<typeof missingOr>> };
 
-async function Money({ db, r, period, today, missing }: P) {
+async function Money({ db, r, period, today, now, missing }: P) {
   const b = bucketFor(r);
   const prev = previous(r);
-  const [sales, prevSales, vouchers, exp, expenses, payroll, trend, months, methods] = await Promise.all([
+  const [sales, prevSales, vouchers, exp, expenses, payroll, trend, months, methods, unpaid, drawer, owners] = await Promise.all([
     salesSummary(db, r),
     salesSummary(db, prev),
     voucherReport(db, r),
@@ -91,6 +104,9 @@ async function Money({ db, r, period, today, missing }: P) {
     salesVsExpenses(db, r, b),
     profitByMonth(db, fourMonthsTo(r.to)),
     cashVsGcash(db, r, b),
+    unpaidIn(db, r),
+    drawerFor(db, now),
+    ownerBalances(db),
   ]);
   const net = running(trend.map((x) => x.net));
   const spent = running(trend.map((x) => x.expenses));
@@ -108,12 +124,24 @@ async function Money({ db, r, period, today, missing }: P) {
   return (
     <>
       <section className={s.card} aria-label="Money this period">
-        <div className={s.totals}>
+        <div className={`${s.totals} ${c.totals4}`}>
           <Total label="Gross sales" value={peso(sales.gross)} note={plural(sales.orders, 'order')} />
           <Total label="Voucher discounts" value={minus(sales.discounts)} note={plural(vouchers.withVoucher.orders, 'order')} />
           <Total label="Net sales" value={peso(sales.net)} note={change(sales.net, prevSales.net, prev)} />
+          <Total label="Collected" value={peso(cash + gcash)} note="includes payments on earlier orders" />
+          <Total label="Unpaid" value={peso(unpaid.amount)} note={`still owed on ${plural(unpaid.orders, 'order')} from these dates`} warn={unpaid.amount > 0} />
           <Total label="Expenses" value={peso(exp.total)} note={`${plural(expenses.length, 'expense')}, ${missing.length} missing an OR`} />
-          <Total label={r.to === today ? 'Profit so far' : 'Profit'} value={signedPeso(profit)} note={`${peso(cash + gcash)} collected, less expenses and ${peso(payroll)} payroll`} warn={profit < 0} />
+          <Total label={r.to === today ? 'Profit so far' : 'Profit'} value={signedPeso(profit)} note={`collected, less expenses and ${peso(payroll)} payroll`} warn={profit < 0} />
+        </div>
+      </section>
+
+      <section className={s.card} aria-label="On hand right now">
+        <p className={s.eyebrow}>On hand right now</p>
+        <div className={s.totals}>
+          <Total label="Drawer cash" value={peso(drawer.expected)} note="expected in the drawer now" />
+          {owners.map((o) => (
+            <Total key={o.ownerId} label={o.name} value={peso(Math.abs(o.balance))} note={o.text} />
+          ))}
         </div>
       </section>
 
@@ -186,13 +214,14 @@ async function Money({ db, r, period, today, missing }: P) {
 async function Operations({ db, r, now }: P) {
   const b = bucketFor(r);
   const prev = previous(r);
-  const [kilos, prevKilos, patterns, prevPatterns, customers, aging] = await Promise.all([
+  const [kilos, prevKilos, patterns, prevPatterns, customers, aging, washed] = await Promise.all([
     kilosAndMix(db, r, b),
     kilosAndMix(db, prev, bucketFor(prev)),
     orderPatterns(db, r),
     orderPatterns(db, prev),
     customerMix(db, r, b, 5),
     unpaidAging(db, now),
+    ordersWashed(db, r, b),
   ]);
   const kgOf = (k: typeof kilos) => Math.round(k.rows.reduce((n, x) => n + x.kg * 100, 0)) / 100;
   const kg = kgOf(kilos);
@@ -203,13 +232,15 @@ async function Operations({ db, r, now }: P) {
   const hourMax = niceMax(Math.max(...patterns.byHour.map((h) => h.orders)));
   const busiest = patterns.byHour.reduce((a, h) => (h.orders > a.orders ? h : a), patterns.byHour[0]);
   const ageMax = Math.max(...aging.bands.map((x) => x.amount));
-  const kgText = (n: number) => `${n.toLocaleString('en-PH', { maximumFractionDigits: 2 })} kg`;
+  const washedMax = niceMax(Math.max(...washed.rows.map((x) => x.orders)));
+  const per = b === 'day' ? 'by day' : 'by month';
 
   return (
     <>
       <section className={s.card} aria-label="Operations this period">
         <div className={s.totals}>
-          <Total label="Kilos washed" value={kgText(kg)} note={change(kg, kgOf(prevKilos), prev)} />
+          <Total label="Kilos taken in" value={kgText(kg)} note={change(kg, kgOf(prevKilos), prev)} />
+          <Total label="Orders washed" value={String(washed.orders)} note={`${kgText(washed.kg)} moved to Ready`} />
           <Total label="Orders" value={String(patterns.orders)} note={change(patterns.orders, prevPatterns.orders, prev)} />
           <Total label="Average order" value={peso(patterns.averageOrderValue)} note="net sales ÷ orders" />
           <Total label="Customers" value={String(customers.totals.customers)} note={`${customers.totals.new} new, ${customers.totals.returning} came back`} />
@@ -236,6 +267,17 @@ async function Operations({ db, r, now }: P) {
             even
             bars={patterns.byWeekday.map((w) => ({ label: w.label, h: pct(w.orders, weekMax), value: String(w.orders) }))}
           />
+        </Card>
+
+        <Card id="washed-h" title={`Orders washed ${per}`} note={`${plural(washed.orders, 'order')}, ${kgText(washed.kg)}`} wide>
+          <BarChart
+            label={`Orders washed ${per}: ${washed.rows.map((x) => `${bucketLabel(x.bucket)} ${x.orders}`).join(', ')}.`}
+            grid={gridOf(washedMax, count)}
+            small
+            bars={washed.rows.map((x) => ({ label: x.bucket, h: pct(x.orders, washedMax), title: `${bucketLabel(x.bucket)}: ${plural(x.orders, 'order')}, ${kgText(x.kg)}` }))}
+            x={sparseLabels(washed.rows.map((x) => x.bucket))}
+          />
+          <p className={s.hint}>Counted on the day an order was moved to Ready.</p>
         </Card>
 
         <Card id="hours-h" title="Orders by hour taken" note={busiest?.orders ? `busiest at ${busiest.label.replace(/(am|pm)$/, ' $1').toUpperCase()}` : undefined} wide>

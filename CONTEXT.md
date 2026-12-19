@@ -48,6 +48,10 @@ _Avoid_: Timestamps
 Orders moved to Ready on a given day, with their kilos; a move that is undone doesn't count. The measure of the work staff finished that day, apart from the orders taken in.
 _Avoid_: Done, finished, processed
 
+**Round-up**:
+What an order's total goes up by to reach a whole peso: a total with any centavos rounds up to the next peso. Shown as "Rounded up" on the bag tag, order and receipt, and counted with the services, so gross sales minus voucher discounts still equals the total.
+_Avoid_: Rounding fee, adjustment
+
 **Order number**:
 The order's permanent sequential number (WUY-00001), printed on the receipt and the bag tag.
 
@@ -111,7 +115,7 @@ Shop cash or GCash handed over to an owner.
 _Avoid_: Withdrawal, transfer
 
 **Cash closing**:
-The end-of-day blind count of the cash drawer: staff enter what they counted before seeing the expected amount, and the difference is the over or short.
+The end-of-day count of the cash drawer: staff see the cash the drawer should hold, enter what they counted, and the difference is the over or short.
 _Avoid_: Reconciliation, cash-out
 
 **Ledger**:

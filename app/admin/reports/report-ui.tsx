@@ -16,7 +16,8 @@ export const TABS = [
 export type Tab = (typeof TABS)[number][0];
 export const PATH = '/admin/reports';
 
-export function ReportsPage({ tab, period, missing, children }: { tab: Tab; period: Period; missing: number; children: React.ReactNode }) {
+/** `headline`: the numbers shown above the tabs, the same on every tab. */
+export function ReportsPage({ tab, period, missing, headline, children }: { tab: Tab; period: Period; missing: number; headline: React.ReactNode; children: React.ReactNode }) {
   return (
     <div className={s.root}>
       <div className={s.head}>
@@ -33,6 +34,7 @@ export function ReportsPage({ tab, period, missing, children }: { tab: Tab; peri
           </a>
         </div>
       </div>
+      {headline}
       <nav className={s.tabs} aria-label="Report pages">
         {TABS.map(([k, label]) => (
           <Link key={k} href={hrefWith(PATH, keep(period), { tab: k === 'money' ? undefined : k })} className={s.tab} aria-current={k === tab ? 'page' : undefined}>

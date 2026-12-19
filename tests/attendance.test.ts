@@ -3,6 +3,7 @@ import { approveOvertime, approveOvertimes, attendanceReview, correctAttendance 
 import { listHistory } from '@/modules/history';
 import { addStaff, clockOut, enterPin, saveStaffPay } from '@/modules/identity';
 import { freshShop, dataOf } from './harness';
+import { overtimeSteps } from '@/domain/time';
 import { registerDevice } from '@/modules/identity';
 
 async function attendanceShop() {
@@ -96,5 +97,14 @@ describe('a break in the day', () => {
       [0, 10],
     ]);
     expect(v).toMatchObject({ daysWorked: 1, undertimeMinutes: 30 });
+  });
+});
+
+describe('choices for approving part of the overtime', () => {
+  it('offers every 30 minutes below the overtime, then all of it', () => {
+    expect(overtimeSteps(100)).toEqual([30, 60, 90, 100]); // 1h 40m → 30m, 1h, 1h 30m, all
+    expect(overtimeSteps(60)).toEqual([30, 60]); // exactly 1h → 30m, all
+    expect(overtimeSteps(90)).toEqual([30, 60, 90]);
+    expect(overtimeSteps(20)).toEqual([20]); // under 30 minutes: only all of it
   });
 });

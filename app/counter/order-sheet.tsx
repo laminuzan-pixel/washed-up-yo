@@ -136,6 +136,12 @@ export function OrderSheet({
             <span className="whitespace-nowrap">−{peso(o.discount)}</span>
           </li>
         )}
+        {o.roundUp > 0 && (
+          <li className="flex justify-between gap-2.5 text-ink-muted">
+            <span>Rounded up</span>
+            <span className="whitespace-nowrap">+{peso(o.roundUp)}</span>
+          </li>
+        )}
       </ul>
       <p className="flex items-baseline justify-between gap-2.5 border-t border-line pt-2.5 tabular-nums">
         <span>Total</span>

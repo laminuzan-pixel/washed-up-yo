@@ -45,8 +45,22 @@ describe('pricing (ported from the prototype)', () => {
   it('uses the owners’ edited add-on bracket table for new orders', async () => {
     const shop = await counterShop();
     dataOf(await saveAddOnSettings(shop.ctx(shop.jake), { label: 'Supplies fee', brackets: [{ fromKg: 0.5, fee: 1500 }, { fromKg: 10, fee: 3000 }] }));
-    expect(dataOf(await shop.order('a', { Regular: 9.99 })).total).toBe(29970 + 1500);
+    expect(dataOf(await shop.order('a', { Regular: 9.99 })).total).toBe(31500); // ₱299.70 + ₱15 = ₱314.70, rounded up
     expect(dataOf(await shop.order('b', { Regular: 10 })).total).toBe(30000 + 3000);
+  });
+
+  it('rounds a total with centavos up to the next whole peso, and the receipt shows by how much', async () => {
+    const shop = await counterShop();
+    // 9.45 kg Regular = ₱283.50 + ₱22 fee = ₱305.50 → ₱306.
+    const r = await shop.order('aling nena', { Regular: 9.45 });
+    expect(r).toMatchObject({ kind: 'success', title: 'Order WUY-00001 saved · ₱306.00' });
+    const o = (await getOrder(shop.db, dataOf(r).orderId))!;
+    // The round-up rides on the services, so services + fee − discount is still the total.
+    expect(o).toMatchObject({ services: 28400, addOnFee: 2200, discount: 0, roundUp: 50, total: 30600 });
+    expect(o.lines.map((l) => l.amount)).toEqual([28350]);
+    // Even one centavo rounds up; a whole-peso total stays as it is.
+    expect(dataOf(await shop.order('b', { Regular: 0.01 })).total).toBe(100);
+    expect(dataOf(await shop.order('c', { Regular: 10 })).total).toBe(32200);
   });
 
   it('refuses a service that was deactivated', async () => {
