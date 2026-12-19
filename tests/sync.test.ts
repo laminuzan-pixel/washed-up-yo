@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { listClosings, recordAdjustment } from '@/modules/cash';
 import { addStaff, deviceActor, hoursThisPeriod, listDevices, registerDevice, tabletOffline, updateStaff } from '@/modules/identity';
-import { getOrder, statusBoard } from '@/modules/orders';
+import { advanceOrder, getOrder, statusBoard } from '@/modules/orders';
 import { nextNumber, numbersLeft } from '@/domain/numbers';
 import { applyChanges, checkIn, listSyncProblems, parseSyncRequest, resolveSyncProblem, type WaitingChange } from '@/modules/sync';
 import { saveVoucher, setVoucherActive } from '@/modules/vouchers';
@@ -43,6 +43,20 @@ describe('waiting changes from the shop device', () => {
     const o = await getOrder(shop.db, orderId);
     expect(o).toMatchObject({ paid: 25100, paymentStatus: 'Paid' });
     expect(o!.payments.map((p) => [p.method, p.amount]).sort()).toEqual([['cash', 10100], ['gcash', 15000]]);
+  });
+
+  it('keep a split taken offline at release as its two payments, and release the order', async () => {
+    const shop = await counterShop();
+    const { orderId } = dataOf(await shop.order('pheng', { White: 6.35 }));
+    dataOf(await advanceOrder(shop.ctx(shop.vangie), { orderId }));
+    dataOf(await advanceOrder(shop.ctx(shop.vangie), { orderId }));
+    const r = await applyChanges(shop.db, shop.deviceId, shop.now(), [
+      change('k1', '2026-11-14T01:00:00.000Z', shop.vangie, 'payAndRelease', { orderId, method: 'split', gcash: 10000, offered: 20000 }),
+    ]);
+    expect(r).toEqual({ applied: 1, problems: 0 });
+    const o = await getOrder(shop.db, orderId);
+    expect(o).toMatchObject({ status: 'collected', due: 0 });
+    expect(o!.payments.map((p) => [p.method, p.amount]).sort()).toEqual([['cash', 16500], ['gcash', 10000]]);
   });
 
   it('sent twice, after a sync cut off halfway, are saved once', async () => {

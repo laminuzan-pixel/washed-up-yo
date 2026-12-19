@@ -72,3 +72,43 @@ describe('"Take ₱X and release" (prototype "Pay on pickup")', () => {
     expect(await payAndRelease(shop.ctx(shop.vangie), { orderId, method: 'cash' })).toMatchObject({ kind: 'error', title: 'Nothing is due on WUY-00001', detail: 'Use Release.' });
   });
 });
+
+describe('"Take ₱X and release" with a split', () => {
+  it('takes GCash and cash for the rest, gives change from the cash, and releases', async () => {
+    const shop = await counterShop();
+    const { orderId } = dataOf(await shop.order('pheng', { White: 6.35 }));
+    await readyOrder(shop, orderId);
+    // ₱265 due: ₱100 GCash, ₱200 cash for the ₱165 rest.
+    expect(await payAndRelease(shop.ctx(shop.vangie), { orderId, method: 'split', gcash: 10000, offered: 20000 })).toMatchObject({
+      kind: 'success',
+      title: '₱100.00 GCash + ₱165.00 cash received · WUY-00001 released to pheng',
+      detail: 'Marked Collected. Give ₱35.00 change in cash.',
+      data: { amount: 26500, change: 3500, due: 0, released: true },
+    });
+    const o = await getOrder(shop.db, orderId);
+    expect(o!.status).toBe('collected');
+    expect(o!.payments.map((p) => [p.method, p.amount]).sort()).toEqual([['cash', 16500], ['gcash', 10000]]);
+  });
+
+  it('keeps both payments but doesn’t release when the cash falls short', async () => {
+    const shop = await counterShop();
+    const { orderId } = dataOf(await shop.order('pheng', { White: 6.35 }));
+    await readyOrder(shop, orderId);
+    expect(await payAndRelease(shop.ctx(shop.vangie), { orderId, method: 'split', gcash: 10000, offered: 10000 })).toMatchObject({
+      kind: 'warning',
+      title: '₱100.00 GCash + ₱100.00 cash received · not released',
+      detail: '₱65.00 still due on WUY-00001.',
+    });
+    expect(await getOrder(shop.db, orderId)).toMatchObject({ status: 'ready', due: 6500 });
+  });
+
+  it('refuses no GCash, or more GCash than is due, and takes nothing', async () => {
+    const shop = await counterShop();
+    const { orderId } = dataOf(await shop.order('pheng', { White: 6.35 }, { payment: { method: 'cash', offered: 10000 } }));
+    await readyOrder(shop, orderId);
+    expect(await payAndRelease(shop.ctx(shop.vangie), { orderId, method: 'split', gcash: 0 })).toMatchObject({ kind: 'error', field: 'gcash' });
+    // ₱165 is still due after the ₱100 paid at drop-off.
+    expect(await payAndRelease(shop.ctx(shop.vangie), { orderId, method: 'split', gcash: 20000 })).toMatchObject({ kind: 'error', field: 'gcash', title: 'GCash can be at most ₱165.00' });
+    expect(await getOrder(shop.db, orderId)).toMatchObject({ status: 'ready', due: 16500 });
+  });
+});

@@ -370,8 +370,14 @@ export async function releaseOrder(ctx: Ctx, input: { orderId: string; idempoten
  * "Take ₱X and release": takes the payment and releases only if nothing is left due; otherwise the payment is
  * kept, the order stays Ready, and the warning says what's still due.
  */
-export async function payAndRelease(ctx: Ctx, input: { orderId: string; method: Method; offered?: number; idempotencyKey?: string }) {
-  if (input.method !== 'cash' && input.method !== 'gcash') return error('Choose Cash or GCash', undefined, 'method');
+/** Cash or GCash, or a split: `gcash` by GCash and the rest in cash (`offered` is the cash handed over). */
+export type ReleaseInput =
+  | { orderId: string; method: Method; offered?: number; idempotencyKey?: string }
+  | { orderId: string; method: 'split'; gcash: number; offered?: number; idempotencyKey?: string };
+
+export async function payAndRelease(ctx: Ctx, input: ReleaseInput) {
+  if (input.method !== 'cash' && input.method !== 'gcash' && input.method !== 'split') return error('Choose Cash, GCash or Split', undefined, 'method');
+  if (input.method === 'split' && !(Number.isInteger(input.gcash) && input.gcash > 0)) return error('Enter the GCash amount', 'It must be above ₱0.', 'gcash');
   const bad = checkOffered(input.offered);
   if (bad) return bad;
   return runWrite(ctx.db, input.idempotencyKey, async (tx) => {
@@ -381,12 +387,23 @@ export async function payAndRelease(ctx: Ctx, input: { orderId: string; method: 
     if (o.status !== 'ready') return error(`${no} isn’t Ready`, `It’s ${label(o.status)}. Only Ready orders can be released.`);
     const due = balanceOf(o, await paidOn(tx, o.id));
     if (due <= 0) return error(`Nothing is due on ${no}`, 'Use Release.');
-    const r = await recordPayment(tx, ctx, o, input.method, input.offered, due);
+    let r: { amount: number; change: number; due: number };
+    let taken: string;
+    if (input.method === 'split') {
+      if (input.gcash > due) return error(`GCash can be at most ${peso(due)}`, 'That’s all that’s due. Cash covers the rest; change comes only from cash.', 'gcash');
+      const g = await recordPayment(tx, ctx, o, 'gcash', input.gcash, due);
+      const c = g.due > 0 ? await recordPayment(tx, ctx, o, 'cash', input.offered, g.due) : { amount: 0, change: 0, due: 0 };
+      r = { amount: g.amount + c.amount, change: c.change, due: c.due };
+      taken = `${peso(g.amount)} GCash + ${peso(c.amount)} cash`;
+    } else {
+      r = await recordPayment(tx, ctx, o, input.method, input.offered, due);
+      taken = `${peso(r.amount)} ${methodLabel(input.method)}`;
+    }
     const data = { orderId: o.id, ...r, released: r.due === 0 };
-    if (r.due > 0)
-      return warning(data, `${peso(r.amount)} ${methodLabel(input.method)} received · not released`, `${peso(r.due)} still due on ${no}.` + changeText(r.change));
+    if (r.due > 0) return warning(data, `${taken} received · not released`, `${peso(r.due)} still due on ${no}.` + changeText(r.change));
     await recordStatus(tx, ctx, o, 'collected', 'release');
-    return success(data, `${peso(r.amount)} received · ${no} released to ${await customerName(tx, o)}`, 'Marked Collected.' + changeText(r.change), true);
+    const what = input.method === 'split' ? taken : peso(r.amount);
+    return success(data, `${what} received · ${no} released to ${await customerName(tx, o)}`, 'Marked Collected.' + changeText(r.change), true);
   });
 }
 

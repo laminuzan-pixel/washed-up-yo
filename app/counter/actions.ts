@@ -4,7 +4,7 @@
 import type { CommandResult } from '@/domain/result';
 import { searchCustomers } from '@/modules/customers';
 import type { ExpenseFields, ExpenseInput } from '@/modules/expenses';
-import type { EditOrderInput, PlaceOrderInput } from '@/modules/orders';
+import type { EditOrderInput, PlaceOrderInput, ReleaseInput } from '@/modules/orders';
 import type { PaymentInput } from '@/modules/payments';
 import { checkVoucherCode } from '@/modules/vouchers';
 import { runLocal, runOnline, tablet } from './tablet-client';
@@ -33,7 +33,7 @@ export const advanceAction = (input: { orderId: string; from?: Status; idempoten
 export const undoAction = (input: { orderId: string; to?: string; idempotencyKey?: string }) => runLocal('undoStatusChange', input) as Promise<OrderMove>;
 export const takePaymentAction = (input: PaymentInput) => runLocal('takePayment', input) as Promise<Paid>;
 export const releaseAction = (input: { orderId: string; idempotencyKey?: string }) => runLocal('releaseOrder', input) as Promise<CommandResult<{ orderId: string }>>;
-export const payAndReleaseAction = (input: PaymentInput) => runLocal('payAndRelease', input) as Promise<Paid>;
+export const payAndReleaseAction = (input: ReleaseInput) => runLocal('payAndRelease', input) as Promise<Paid>;
 export const recordExpenseAction = (input: ExpenseInput) => runLocal('recordExpense', input);
 export const closeCashAction = (input: { counted: number; idempotencyKey?: string }) =>
   runLocal<{ counted: number; expected: number; difference: number }>('closeCash', input);
