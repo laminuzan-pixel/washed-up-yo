@@ -194,7 +194,7 @@ export function OrderPanel({
             Print order summary
           </Link>
 
-          {o.kind === 'laundry' && o.status !== 'voided' && o.status !== 'collected' && <FixOrderSection order={o} editOrderAction={actions.editOrderAction} />}
+          {o.kind === 'laundry' && o.status !== 'voided' && <FixOrderSection order={o} editOrderAction={actions.editOrderAction} />}
           {o.kind === 'laundry' && o.status !== 'voided' && <FixDatesSection order={o} editOrderDatesAction={actions.editOrderDatesAction} />}
           {canVoid && o.status !== 'voided' && o.status !== 'collected' && <VoidSection orderId={o.id} voidAction={actions.voidAction} />}
           {canVoid && o.kind === 'balance_adjustment' && <CorrectBalance order={o} />}
@@ -336,7 +336,7 @@ function VoidSection({ orderId, voidAction }: { orderId: string; voidAction: Ord
   );
 }
 
-/** The load, pickup date or note typed wrong at drop-off. */
+/** The load, voucher, pickup date or note typed wrong at drop-off, or the voucher forgotten. Collected orders too. */
 function FixOrderSection({ order: o, editOrderAction }: { order: OrderDetail; editOrderAction: OrderActions['editOrderAction'] }) {
   const [open, setOpen] = useState(false);
   const d = useOrderDraft(o);
@@ -380,6 +380,18 @@ function FixOrderSection({ order: o, editOrderAction }: { order: OrderDetail; ed
         <input type="date" className={inputClass} value={d.pickupOn} onChange={(e) => d.setPickupOn(e.target.value)} aria-invalid={!!fix.errors.pickupOn} />
       </label>
       <FieldError error={fix.errors.pickupOn} />
+      <label className="block">
+        <span className="text-sm font-medium">Voucher code (clear it to remove)</span>
+        <input
+          className={`${inputClass} font-code uppercase`}
+          value={d.voucherCode}
+          onChange={(e) => d.setVoucherCode(e.target.value)}
+          autoCapitalize="characters"
+          spellCheck={false}
+          aria-invalid={!!fix.errors.voucher}
+        />
+      </label>
+      <FieldError error={fix.errors.voucher} />
       <label className="block">
         <span className="text-sm font-medium">Note</span>
         <input className={inputClass} value={d.instructions} onChange={(e) => d.setInstructions(e.target.value)} />

@@ -13,7 +13,7 @@ import { normalizeName } from './customers';
 import { recordChange } from './history';
 import { personNames } from './identity';
 import { balanceOf, changeText, checkOffered, lockOrder, methodLabel, paidOn, recordPayment, type Method, type OrderRow } from './payments';
-import { applyVoucher, recordVoucherUse, voucherDiscount } from './vouchers';
+import { applyVoucher, normalizeCode, recordVoucherUse, voucherDiscount } from './vouchers';
 
 export type PlaceOrderInput = {
   /** A returning customer's phone is saved only when none is on file. */
@@ -152,12 +152,22 @@ export async function placeOwnOrder(ctx: Ctx, input: PlaceOrderInput) {
 }
 
 // ── Fixing a saved order ──────────────────────────────────────────────────
-export type EditOrderInput = { orderId: string; lines: LineInput[]; pickupOn: string | null; instructions: string; reason?: string; idempotencyKey?: string };
+export type EditOrderInput = {
+  orderId: string;
+  lines: LineInput[];
+  pickupOn: string | null;
+  instructions: string;
+  /** Owners only: a code sets or swaps the voucher, blank removes it. Left out (or the same code) keeps it. */
+  voucherCode?: string | null;
+  reason?: string;
+  idempotencyKey?: string;
+};
 
 /**
  * Fixes a saved order's load, pickup date or note, on the same rules as fixing a payment: staff their own orders
  * before that day's cash closing, owners any time (with a reason once it is closed). Services already on the order
  * keep the price agreed at drop-off; the voucher is worked out again; the total can't drop below what's been paid.
+ * Owners can also fix collected orders and set, swap or remove the voucher; the sales move with the new total.
  */
 export async function editOrder(ctx: Ctx, input: EditOrderInput) {
   for (const l of input.lines ?? [])
@@ -168,7 +178,8 @@ export async function editOrder(ctx: Ctx, input: EditOrderInput) {
     const o = /^[0-9a-f-]{36}$/.test(input.orderId ?? '') ? await lockOrder(tx, input.orderId) : undefined;
     if (!o || o.kind !== 'laundry') return error('That order wasn’t found');
     const no = orderNumber(o.number);
-    if (o.status === 'collected' || o.status === 'voided') return error(`${no} is ${label(o.status)}`, 'Only orders still in the shop can be fixed.');
+    if (o.status === 'voided' || (o.status === 'collected' && ctx.actor.kind !== 'owner'))
+      return error(`${no} is ${label(o.status)}`, o.status === 'voided' ? 'Voided orders stay as they are.' : 'Only orders still in the shop can be fixed. Ask an owner.');
     const denied = await checkEdit(tx, ctx, { createdBy: o.createdBy, day: o.businessDay }, input.reason);
     if (denied) return denied;
     if (pickupOn && pickupOn < o.businessDay) return error('The pickup date is before the drop-off', `${no} came in on ${o.businessDay}.`, 'pickupOn');
@@ -187,13 +198,31 @@ export async function editOrder(ctx: Ctx, input: EditOrderInput) {
     if (!priced.lines.length) return error('Add at least one service', 'To cancel the whole order, an owner voids it.', 'lines');
 
     let discount = 0;
-    // A corrected load below the voucher's minimum loses the voucher (its use is given back), so the fix can still be saved.
     const [v] = o.voucherId ? await tx.select().from(voucher).where(eq(voucher.id, o.voucherId)) : [];
-    const keepVoucher = !!v && priced.total >= v.minimumServices;
+    const wanted = input.voucherCode == null ? undefined : normalizeCode(input.voucherCode);
+    const swap = wanted !== undefined && wanted !== (v?.code ?? '');
+    if (swap && ctx.actor.kind !== 'owner') return error('Only an owner can change the voucher', undefined, 'voucher');
+    // A corrected load below the voucher's minimum loses the voucher (its use is given back), so the fix can still be saved.
+    const keepVoucher = !swap && !!v && priced.total >= v.minimumServices;
     if (v && keepVoucher) discount = voucherDiscount(v, priced.total);
+    // A new code is checked as on the day the order came in.
+    const added = swap && wanted ? await applyVoucher(tx, wanted, o.customerId, priced.total, o.createdAt) : null;
+    if (added && !added.ok) return error(added.reason, added.detail, 'voucher');
+    if (added?.ok) discount = added.discount;
     const total = priced.total - discount;
     const paid = await paidOn(tx, o.id);
-    if (total < paid) return error(`${peso(paid)} has already been paid on ${no}`, `The new total, ${peso(total)}, can’t be less. Fix the payment first.`, 'lines');
+    if (total < paid && !added) return error(`${peso(paid)} has already been paid on ${no}`, `The new total, ${peso(total)}, can’t be less. Fix the payment first.`, 'lines');
+    // A voucher added to a paid order means the customer paid that much less: the latest payments come down to match,
+    // cash before GCash within one split (change only ever came from cash).
+    const cuts: { p: typeof payment.$inferSelect; to: number }[] = [];
+    for (const p of total < paid ? await tx.select().from(payment).where(and(eq(payment.orderId, o.id), eq(payment.isRefund, false))).orderBy(desc(payment.createdAt), sql`${payment.method} = 'cash' desc`) : []) {
+      const left = paid - total - cuts.reduce((n, c) => n + c.p.amount - c.to, 0);
+      if (left <= 0) break;
+      const denied = await checkEdit(tx, ctx, { createdBy: p.createdBy, day: p.businessDay }, input.reason);
+      if (denied) return { ...denied, field: 'reason' as const };
+      cuts.push({ p, to: p.amount - Math.min(left, p.amount) });
+    }
+    const newVoucher = added?.ok ? { id: added.voucherId!, code: added.code } : keepVoucher ? v : null;
 
     const instructions = input.instructions?.trim() || null;
     const changed = await recordChange(tx, ctx, {
@@ -201,16 +230,23 @@ export async function editOrder(ctx: Ctx, input: EditOrderInput) {
       entityId: o.id,
       reason: input.reason,
       before: { load: describeLoad(old), amount: o.total, voucher: v?.code ?? null, pickupOn: o.pickupOn, instructions: o.instructions },
-      after: { load: describeLoad(priced.lines), amount: total, voucher: keepVoucher ? v.code : null, pickupOn, instructions },
+      after: { load: describeLoad(priced.lines), amount: total, voucher: newVoucher?.code ?? null, pickupOn, instructions },
     });
     if (!changed) return success({ orderId: o.id }, 'Nothing changed');
     await tx.delete(orderLine).where(eq(orderLine.orderId, o.id));
     await tx.insert(orderLine).values(priced.lines.map((l) => ({ ...l, orderId: o.id })));
-    await tx.update(order).set({ services: priced.services, discount, addOnFee: priced.addOnFee, total, pickupOn, instructions, voucherId: keepVoucher ? o.voucherId : null }).where(eq(order.id, o.id));
+    await tx.update(order).set({ services: priced.services, discount, addOnFee: priced.addOnFee, total, pickupOn, instructions, voucherId: newVoucher?.id ?? null }).where(eq(order.id, o.id));
     const use = and(eq(voucherUse.orderId, o.id), isNull(voucherUse.releasedAt));
     if (keepVoucher) await tx.update(voucherUse).set({ discount }).where(use);
     else if (v) await tx.update(voucherUse).set({ releasedAt: ctx.now }).where(use);
-    const dropped = v && !keepVoucher ? `${v.code} no longer applies (it needs a ${peso(v.minimumServices)} order), so it was removed. ` : '';
+    if (added?.ok) await recordVoucherUse(tx, ctx, { voucherId: added.voucherId!, orderId: o.id, customerId: o.customerId, discount });
+    for (const { p, to } of cuts) {
+      await recordChange(tx, ctx, { entity: 'payment', entityId: p.id, reason: input.reason, before: { amount: p.amount, method: p.method }, after: { amount: to, method: p.method } });
+      if (to) await tx.update(payment).set({ amount: to }).where(eq(payment.id, p.id));
+      else await tx.delete(payment).where(eq(payment.id, p.id));
+    }
+    if (cuts.length) return success({ orderId: o.id }, `${no} updated · ${peso(total)}`, `${newVoucher!.code} applied. The payment went down by ${peso(paid - total)} to match.`);
+    const dropped = v && !swap && !keepVoucher ? `${v.code} no longer applies (it needs a ${peso(v.minimumServices)} order), so it was removed. ` : '';
     return success({ orderId: o.id }, `${no} updated · ${peso(total)}`, dropped + (total > paid ? `${peso(total - paid)} still due.` : 'Fully paid.'));
   });
 }
