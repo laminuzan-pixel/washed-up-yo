@@ -28,12 +28,12 @@ async function voucherShop() {
 }
 
 describe('vouchers (ported from the prototype)', () => {
-  it('refuses SAVE50 below its minimum, applies it to services only, and refuses a second use by rey', async () => {
+  it('refuses SAVE50 below its minimum order total, applies it, and refuses a second use by rey', async () => {
     const shop = await voucherShop();
     expect(await shop.order('rey', { Regular: 8 }, { voucherCode: 'SAVE50' })).toMatchObject({
       kind: 'error',
       field: 'voucher',
-      title: 'SAVE50 needs ₱300.00 in services',
+      title: 'SAVE50 needs a ₱300.00 order',
     });
     const first = dataOf(await shop.order('rey', { Regular: 12 }, { voucherCode: 'save50', payment: { method: 'cash' } }));
     expect(first.total).toBe(33200);
@@ -75,20 +75,35 @@ describe('vouchers (ported from the prototype)', () => {
 
   it('previews the discount for the counter before saving', async () => {
     const shop = await voucherShop();
-    expect(await checkVoucherCode(shop.db, { code: 'save50', customerId: null, services: 36000, now: shop.now() })).toEqual({ ok: true, code: 'SAVE50', discount: 5000 });
-    expect(await checkVoucherCode(shop.db, { code: 'TEN10', customerId: null, services: 36000, now: new Date('2026-10-30T10:00:00+08:00') })).toEqual({
+    expect(await checkVoucherCode(shop.db, { code: 'save50', customerId: null, total: 36000, now: shop.now() })).toEqual({ ok: true, code: 'SAVE50', discount: 5000 });
+    expect(await checkVoucherCode(shop.db, { code: 'TEN10', customerId: null, total: 36000, now: new Date('2026-10-30T10:00:00+08:00') })).toEqual({
       ok: true,
       code: 'TEN10',
       discount: 3600,
     });
   });
 
-  it('never discounts more than the services', async () => {
+  it('takes a percent off the whole order, add-on fee included', async () => {
+    const shop = await voucherShop();
+    dataOf(await saveVoucher(shop.ctx(shop.jake), { ...SAVE50, code: 'PCT10', kind: 'percent', value: 10, minimumServices: 0, endsOn: null, oncePerCustomer: false }));
+    // 12 kg Regular = ₱360 + ₱22 fee = ₱382; 10% = ₱38.20.
+    const o = dataOf(await shop.order('rey', { Regular: 12 }, { voucherCode: 'PCT10' }));
+    expect(await getOrder(shop.db, o.orderId)).toMatchObject({ services: 36000, addOnFee: 2200, discount: 3820, total: 34380 });
+  });
+
+  it('checks the minimum against the order total, add-on fee included', async () => {
+    const shop = await voucherShop();
+    // 9.5 kg Regular = ₱285 in services, under SAVE50's ₱300 minimum, but ₱307 with the ₱22 fee.
+    const o = dataOf(await shop.order('rey', { Regular: 9.5 }, { voucherCode: 'SAVE50' }));
+    expect(await getOrder(shop.db, o.orderId)).toMatchObject({ services: 28500, addOnFee: 2200, discount: 5000, total: 25700 });
+  });
+
+  it('never discounts more than the order total', async () => {
     const shop = await voucherShop();
     dataOf(await createSingleUseVoucher(shop.ctx(shop.jake), { value: 100000, note: 'Sorry for the wait' }));
     const [one] = (await listVouchers(shop.db)).filter((v) => v.useLimit === 1 && v.note);
     const o = dataOf(await shop.order('mae', { Regular: 2 }, { voucherCode: one.code }));
-    expect(o.total).toBe(1100); // ₱60 services fully discounted; the ₱11 add-on fee stays.
+    expect(o.total).toBe(0); // ₱60 services + ₱11 fee, all of it discounted; never below zero.
     expect(await shop.order('mae', { Regular: 2 }, { voucherCode: one.code })).toMatchObject({ title: `${one.code} is fully used` });
   });
 

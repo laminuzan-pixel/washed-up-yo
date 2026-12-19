@@ -251,7 +251,7 @@ export function VoucherForm({ voucher, closeHref }: { voucher?: VoucherFields; c
           <FieldError error={errors.endsOn} />
         </label>
         <label className={s.label}>
-          Minimum services (₱)
+          Minimum order total (₱)
           <input className={s.input} inputMode="decimal" placeholder="0.00" value={minimum} onChange={(e) => setMinimum(e.target.value)} aria-invalid={!!errors.minimumServices} />
           <FieldError error={errors.minimumServices} />
         </label>

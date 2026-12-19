@@ -19,7 +19,7 @@ export default function VouchersLoading() {
           <div className={s.totals}>
             <TotalSkeleton label="Vouchers on" value={2} note={10} />
             <TotalSkeleton label="Used this month" value={2} note={10} />
-            <TotalSkeleton label="Given this month" value={6} note="off services, never the add-on fee" peso />
+            <TotalSkeleton label="Given this month" value={6} note="off order totals, add-on fee included" peso />
           </div>
           <div className={s.chips}>
             {['Everything', 'On', 'Off', 'Single-use'].map((label, i) => (
@@ -77,7 +77,7 @@ export default function VouchersLoading() {
               </div>
             ))}
           </div>
-          <p className={s.hint}>One voucher per order. Vouchers discount services only, never the add-on fee.</p>
+          <p className={s.hint}>One voucher per order. Vouchers discount the whole order, add-on fee included.</p>
         </section>
       </SetupPage>
     </Loading>

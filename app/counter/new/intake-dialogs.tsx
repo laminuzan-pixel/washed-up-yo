@@ -94,7 +94,7 @@ export function ExtrasDialog({
         ) : typed ? (
           <Grow>
             <p role="status" className="text-[15px] font-bold text-success">
-              {!voucher?.ok ? 'Checking the code…' : hasLoad ? `Applies. ${peso(voucher.discount)} off services.` : 'Applies. The discount shows once the load is on the tag.'}
+              {!voucher?.ok ? 'Checking the code…' : hasLoad ? `Applies. ${peso(voucher.discount)} off the order.` : 'Applies. The discount shows once the load is on the tag.'}
             </p>
           </Grow>
         ) : null}

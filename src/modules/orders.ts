@@ -13,7 +13,7 @@ import { normalizeName } from './customers';
 import { recordChange } from './history';
 import { personNames } from './identity';
 import { balanceOf, changeText, checkOffered, lockOrder, methodLabel, paidOn, recordPayment, type Method, type OrderRow } from './payments';
-import { applyVoucher, recordVoucherUse } from './vouchers';
+import { applyVoucher, recordVoucherUse, voucherDiscount } from './vouchers';
 
 export type PlaceOrderInput = {
   /** A returning customer's phone is saved only when none is on file. */
@@ -77,18 +77,18 @@ export async function placeOrder(ctx: Ctx, input: PlaceOrderInput) {
       customerName = row.name;
     }
 
-    // Vouchers discount services only, never the add-on fee.
+    // Vouchers discount the whole order total, add-on fee included.
     let discount = 0;
     let voucherId: string | null = null;
     if (input.voucherTaken) {
-      discount = Math.min(input.voucherTaken.discount, priced.services);
+      discount = Math.min(input.voucherTaken.discount, priced.total);
       voucherId = input.voucherTaken.voucherId;
     } else if (input.voucherCode?.trim()) {
       // A returning customer typed in as a new name still counts as that customer for once-per-customer codes.
       const [same] = newName
         ? await tx.select({ id: customer.id }).from(customer).where(and(eq(customer.normalizedName, normalizeName(newName)), ne(customer.id, customerId))).limit(1)
         : [];
-      const v = await applyVoucher(tx, input.voucherCode, newName ? (same?.id ?? null) : customerId, priced.services, ctx.now);
+      const v = await applyVoucher(tx, input.voucherCode, newName ? (same?.id ?? null) : customerId, priced.total, ctx.now);
       if (!v.ok) return error(v.reason, v.detail, 'voucher');
       discount = v.discount;
       voucherId = v.voucherId!;
@@ -166,8 +166,8 @@ export async function editOrder(ctx: Ctx, input: EditOrderInput) {
     let discount = 0;
     // A corrected load below the voucher's minimum loses the voucher (its use is given back), so the fix can still be saved.
     const [v] = o.voucherId ? await tx.select().from(voucher).where(eq(voucher.id, o.voucherId)) : [];
-    const keepVoucher = !!v && priced.services >= v.minimumServices;
-    if (v && keepVoucher) discount = v.kind === 'fixed' ? Math.min(v.value, priced.services) : Math.round((priced.services * v.value) / 100);
+    const keepVoucher = !!v && priced.total >= v.minimumServices;
+    if (v && keepVoucher) discount = voucherDiscount(v, priced.total);
     const total = priced.total - discount;
     const paid = await paidOn(tx, o.id);
     if (total < paid) return error(`${peso(paid)} has already been paid on ${no}`, `The new total, ${peso(total)}, can’t be less. Fix the payment first.`, 'lines');
@@ -187,7 +187,7 @@ export async function editOrder(ctx: Ctx, input: EditOrderInput) {
     const use = and(eq(voucherUse.orderId, o.id), isNull(voucherUse.releasedAt));
     if (keepVoucher) await tx.update(voucherUse).set({ discount }).where(use);
     else if (v) await tx.update(voucherUse).set({ releasedAt: ctx.now }).where(use);
-    const dropped = v && !keepVoucher ? `${v.code} no longer applies (it needs ${peso(v.minimumServices)} in services), so it was removed. ` : '';
+    const dropped = v && !keepVoucher ? `${v.code} no longer applies (it needs a ${peso(v.minimumServices)} order), so it was removed. ` : '';
     return success({ orderId: o.id }, `${no} updated · ${peso(total)}`, dropped + (total > paid ? `${peso(total - paid)} still due.` : 'Fully paid.'));
   });
 }

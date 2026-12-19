@@ -1,4 +1,4 @@
-// Vouchers: owner-made codes that take a fixed or percentage discount off an order's services.
+// Vouchers: owner-made codes that take a fixed or percentage discount off an order's total, add-on fee included.
 import { and, asc, eq, isNull, sql } from 'drizzle-orm';
 import { customer, order, voucher, voucherUse } from '@/db/schema';
 import type { Db, Tx } from '@/db/types';
@@ -38,7 +38,11 @@ export type VoucherCheck = { ok: true; code: string; discount: number; voucherId
  * The check order from the prototype; the first failure is the message:
  * unknown → switched off → ended (or not started) → fully used → already used by this customer → below minimum.
  */
-export async function checkVoucher(q: Db | Tx, v: VoucherRow | undefined, code: string, customerId: string | null, services: number, now: Date): Promise<VoucherCheck> {
+/** The discount a voucher gives on an order total (services + add-on fee, before any discount); never more than the total. */
+export const voucherDiscount = (v: Pick<VoucherRow, 'kind' | 'value'>, total: number) =>
+  Math.min(v.kind === 'fixed' ? v.value : Math.round((total * v.value) / 100), total);
+
+export async function checkVoucher(q: Db | Tx, v: VoucherRow | undefined, code: string, customerId: string | null, total: number, now: Date): Promise<VoucherCheck> {
   if (!v) return { ok: false, reason: `No voucher with the code ${code}`, detail: 'Check the spelling, or clear the code to continue without it.' };
   const today = manilaDay(now);
   if (!v.active) return { ok: false, reason: `${v.code} was switched off`, detail: 'An owner ended this promo.' };
@@ -52,10 +56,9 @@ export async function checkVoucher(q: Db | Tx, v: VoucherRow | undefined, code: 
     const [c] = await q.select({ name: customer.name }).from(customer).where(eq(customer.id, customerId));
     return { ok: false, reason: `${c?.name ?? 'This customer'} already used ${v.code}`, detail: 'It works once per customer.' };
   }
-  if (services < v.minimumServices)
-    return { ok: false, reason: `${v.code} needs ${peso(v.minimumServices)} in services`, detail: `This order has ${peso(services)}.` };
-  const discount = v.kind === 'fixed' ? Math.min(v.value, services) : Math.min(Math.round((services * v.value) / 100), services);
-  return { ok: true, code: v.code, discount, voucherId: v.id };
+  if (total < v.minimumServices)
+    return { ok: false, reason: `${v.code} needs a ${peso(v.minimumServices)} order`, detail: `This order is ${peso(total)}.` };
+  return { ok: true, code: v.code, discount: voucherDiscount(v, total), voucherId: v.id };
 }
 
 const byCode = async (q: Db | Tx, code: string, lock = false) => {
@@ -64,17 +67,17 @@ const byCode = async (q: Db | Tx, code: string, lock = false) => {
 };
 
 /** The counter's live check while typing a code. */
-export async function checkVoucherCode(db: Db, input: { code: string; customerId: string | null; services: number; now: Date }): Promise<VoucherCheck> {
+export async function checkVoucherCode(db: Db, input: { code: string; customerId: string | null; total: number; now: Date }): Promise<VoucherCheck> {
   const code = normalizeCode(input.code);
   const customerId = input.customerId && /^[0-9a-f-]{36}$/.test(input.customerId) ? input.customerId : null;
-  const r = await checkVoucher(db, await byCode(db, code), code, customerId, input.services, input.now);
+  const r = await checkVoucher(db, await byCode(db, code), code, customerId, input.total, input.now);
   return r.ok ? { ok: true, code: r.code, discount: r.discount } : r;
 }
 
 /** Used inside placeOrder's transaction: locks the voucher so two orders can't take its last use. */
-export async function applyVoucher(tx: Tx, rawCode: string, customerId: string | null, services: number, now: Date) {
+export async function applyVoucher(tx: Tx, rawCode: string, customerId: string | null, total: number, now: Date) {
   const code = normalizeCode(rawCode);
-  return checkVoucher(tx, await byCode(tx, code, true), code, customerId, services, now);
+  return checkVoucher(tx, await byCode(tx, code, true), code, customerId, total, now);
 }
 
 export async function recordVoucherUse(tx: Tx, ctx: Ctx, use: { voucherId: string; orderId: string; customerId: string; discount: number }) {
@@ -166,7 +169,7 @@ export async function listVouchers(db: Db, range?: { from: string; to: string })
 export const describeVoucher = (v: Pick<VoucherRow, 'kind' | 'value' | 'minimumServices' | 'endsOn' | 'useLimit' | 'oncePerCustomer'>) =>
   [
     v.kind === 'fixed' ? `${peso(v.value)} off` : `${v.value}% off`,
-    v.minimumServices ? `min ${peso(v.minimumServices)} services` : null,
+    v.minimumServices ? `min ${peso(v.minimumServices)} order` : null,
     v.oncePerCustomer ? 'once per customer' : null,
     v.useLimit ? `${v.useLimit} use${v.useLimit === 1 ? '' : 's'} total` : null,
     v.endsOn ? `until ${shortDay(v.endsOn)}` : null,
