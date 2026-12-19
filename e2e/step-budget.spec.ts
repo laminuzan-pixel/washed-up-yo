@@ -68,7 +68,7 @@ test('a returning customer is picked, not duplicated, and pays only by a method 
   await expect(page.getByText('A different person with the same name')).toBeVisible();
   await s.tap(/^pheng/);
   await page.getByRole('button', { name: /^Save order/ }).click();
-  await expect(page.getByText('Choose Cash, GCash or Pay on pickup.')).toBeVisible();
+  await expect(page.getByText('Choose Cash, GCash, Split or Pay on pickup.')).toBeVisible();
   await page.getByRole('radio', { name: 'Pay on pickup' }).click();
   await page.getByRole('button', { name: /^Save unpaid/ }).dblclick();
   expect(s.count).toBeLessThanOrEqual(2); // Save is the third.
