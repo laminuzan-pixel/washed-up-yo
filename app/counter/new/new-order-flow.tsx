@@ -2,25 +2,25 @@
 // New order, weigh first: load → customer → payment, all filling in a bag tag. An error returns to the step it's about.
 import { go as navigate } from '../tablet-client';
 import { useEffect, useRef, useState } from 'react';
-import { addToTag, pressKey } from '@/domain/intake';
+import { addToTag, pressKey, previewSplit } from '@/domain/intake';
 import { peso } from '@/domain/money';
 import { priceOrder, type Bracket, type PriceableService } from '@/domain/pricing';
 import { shortDay } from '@/domain/time';
 import type { CustomerSummary } from '@/modules/customers';
 import { useCommand } from '@/ui/feedback';
 import { checkVoucherAction, placeOrderAction } from '../actions';
-import { previewPayment, type PayMethod } from '../payment-fields';
+import { previewPayment } from '../payment-fields';
 import { BagTag, type Step } from './bag-tag';
 import { CustomerStep, type Picked } from './customer-step';
 import { DiscardDialog, ExtrasDialog, type VoucherCheck } from './intake-dialogs';
 import { IntakeBar, primary, ring, type AtCounter } from './intake-ui';
-import { methodNames, PaymentStep } from './payment-step';
+import { methodNames, PaymentStep, type IntakeMethod, type SplitTarget } from './payment-step';
 import { WeighStep } from './weigh-step';
 
 const STEPS: Step[] = ['load', 'name', 'pay'];
 const NEXT_LABEL = { load: 'Next: customer', name: 'Next: payment' };
-type Field = Step | 'voucher' | 'pickupOn';
-const fieldOf: Record<string, Field> = { customer: 'name', lines: 'load', method: 'pay', amount: 'pay', voucher: 'voucher', pickupOn: 'pickupOn' };
+type Field = Step | 'voucher' | 'pickupOn' | 'gcash';
+const fieldOf: Record<string, Field> = { customer: 'name', lines: 'load', method: 'pay', amount: 'pay', gcash: 'gcash', voucher: 'voucher', pickupOn: 'pickupOn' };
 
 export function NewOrderFlow({
   services,
@@ -49,8 +49,11 @@ export function NewOrderFlow({
   const [picked, setPicked] = useState<Picked | null>(null);
   const [query, setQuery] = useState('');
   const [phone, setPhone] = useState('');
-  const [method, setMethod] = useState<PayMethod | null>(null);
+  const [method, setMethod] = useState<IntakeMethod | null>(null);
   const [amount, setAmount] = useState('');
+  // A split: its GCash amount, and which amount the keypad types into.
+  const [gcash, setGcash] = useState('');
+  const [target, setTarget] = useState<SplitTarget>('gcash');
   // The next key replaces the amount instead of adding to it (after a quick amount or a change of step).
   const [fresh, setFresh] = useState(true);
   const [code, setCode] = useState('');
@@ -99,6 +102,7 @@ export function NewOrderFlow({
   const discount = voucher?.ok ? voucher.discount : 0;
   const total = quote.total - discount;
   const pay = previewPayment(amount, total);
+  const split = previewSplit(gcash, amount, total);
 
   const errorFor = (field: Field) => (problem?.field === field ? problem.text : undefined);
 
@@ -116,7 +120,7 @@ export function NewOrderFlow({
   function fail(field: Field, text: string) {
     setProblem({ field, text });
     if (field === 'voucher' || field === 'pickupOn') setExtrasOpen(true);
-    else toStep(field);
+    else toStep(field === 'gcash' ? 'pay' : field);
   }
 
   function missing(at: Step) {
@@ -126,8 +130,8 @@ export function NewOrderFlow({
     }
     if (at === 'name' && !picked) return query.trim() ? 'Tap their name below, or add them as a new customer.' : 'Pick a customer or type a new name.';
     if (at === 'pay') {
-      if (!method) return 'Choose Cash, GCash or Pay on pickup.';
-      if (method !== 'later' && !pay.valid) return 'Enter an amount above ₱0, or tap Exact.';
+      if (!method) return 'Choose Cash, GCash, Split or Pay on pickup.';
+      if (method !== 'later' && !(method === 'split' ? split.cashValid : pay.valid)) return 'Enter an amount above ₱0, or tap Exact.';
     }
     return '';
   }
@@ -166,6 +170,7 @@ export function NewOrderFlow({
       const why = missing(at);
       if (why) return fail(at, why);
     }
+    if (method === 'split' && split.gcashError) return fail('gcash', split.gcashError);
     if (voucherKey && !voucher?.ok) return setExtrasOpen(true);
     if (!picked || !method) return;
     setProblem(null);
@@ -174,7 +179,7 @@ export function NewOrderFlow({
       lines,
       pickupOn: pickupOn || null,
       instructions: note,
-      payment: method === 'later' ? { method } : { method, offered: pay.offered },
+      payment: method === 'later' ? { method } : method === 'split' ? { method, gcash: split.gcash, offered: split.offered } : { method, offered: pay.offered },
       voucherCode: code,
     });
     if (r?.kind === 'error' && r.field) fail(fieldOf[r.field] ?? 'pay', [r.title, r.detail].filter(Boolean).join('. '));
@@ -252,20 +257,34 @@ export function NewOrderFlow({
                 hasLoad={quote.lines.length > 0}
                 method={method}
                 amount={amount}
+                gcash={gcash}
+                target={target}
                 error={errorFor('pay')}
+                // A GCash amount above the total shows as it's typed; a missing one, once they try to save.
+                gcashError={errorFor('gcash') ?? (split.gcash > total ? split.gcashError : undefined)}
                 onMethod={(m) => {
                   setMethod(m);
                   setAmount('');
+                  setGcash('');
+                  setTarget('gcash');
                   setFresh(true);
                   setProblem(null);
                 }}
                 onAmount={(text) => {
                   setAmount(text);
+                  setTarget('cash');
                   setFresh(true);
                   setProblem(null);
                 }}
+                onTarget={(t) => {
+                  setTarget(t);
+                  setFresh(true);
+                }}
                 onKey={(key) => {
-                  setAmount(pressKey(fresh && key !== 'del' ? '' : amount, key, 6));
+                  const typing = method === 'split' && target === 'gcash' ? gcash : amount;
+                  const next = pressKey(fresh && key !== 'del' ? '' : typing, key, 6);
+                  if (method === 'split' && target === 'gcash') setGcash(next);
+                  else setAmount(next);
                   setFresh(false);
                   setProblem(null);
                 }}

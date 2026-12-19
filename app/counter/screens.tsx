@@ -5,6 +5,7 @@ import { useSearchParams } from 'next/navigation';
 import { useEffect } from 'react';
 import type { Db } from '@/db/types';
 import type { Ctx } from '@/db/write';
+import { paidText } from '@/domain/intake';
 import { peso } from '@/domain/money';
 import { actorRef } from '@/domain/result';
 import { addDays, daysBetween, manilaDay, manilaTime, shortDay } from '@/domain/time';
@@ -173,7 +174,8 @@ function SavedScreen({ id, print, change: reported }: { id: string; print: boole
   if (!r) return <Opening />;
   const { o, addOn, person } = r.data;
   if (!o) return <Missing person={person} />;
-  const payment = o.payments.find((p) => !p.isRefund);
+  const payments = o.payments.filter((p) => !p.isRefund);
+  const payment = payments[0];
   // Display only: the change the save reported. It can only exist on an order that was paid in full.
   const change = payment && o.due === 0 && Number.isInteger(reported) && reported > 0 ? reported : 0;
   const money = change
@@ -204,8 +206,8 @@ function SavedScreen({ id, print, change: reported }: { id: string; print: boole
               <h3 className="text-[22px] font-bold">{money.title}</h3>
               <b className="font-display text-[60px] leading-[66px] font-bold whitespace-nowrap tabular-nums max-[479px]:text-[44px]">{peso(money.amount)}</b>
               <p>
-                {payment ? `${peso(payment.amount)} recorded by ${methodLabel(payment.method)}.` : 'Saved as unpaid.'}
-                {change > 0 && payment?.method === 'gcash' && ' Hand the change back from the drawer.'}
+                {payments.length > 1 ? `${paidText(payments)} recorded.` : payment ? `${peso(payment.amount)} recorded by ${methodLabel(payment.method)}.` : 'Saved as unpaid.'}
+                {change > 0 && payments.length === 1 && payment.method === 'gcash' && ' Hand the change back from the drawer.'}
               </p>
             </div>
           </div>

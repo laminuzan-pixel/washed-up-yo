@@ -1,4 +1,5 @@
 // Pure rules of the weigh-first new order: what a key does, how bags add up, which cash buttons to offer.
+import { parsePesos, peso } from './money';
 import type { Unit } from './pricing';
 
 /** The text after one key, with at most `whole` digits before the point and 2 after. A key that doesn't fit is ignored. */
@@ -26,3 +27,25 @@ export function quickCash(total: number): number[] {
   const amounts = [10000, 50000, 100000].map((step) => Math.ceil(total / step) * step).filter((n) => n > total);
   return [...new Set(amounts)].sort((a, b) => a - b).slice(0, 2);
 }
+
+/**
+ * A split payment as typed: GCash first, then the cash handed over for the rest (empty = exactly the rest).
+ * `gcashError` is set while the GCash amount can't be saved; change comes only from the cash.
+ */
+export function previewSplit(gcashText: string, cashText: string, total: number) {
+  const gcash = parsePesos(gcashText) ?? 0;
+  const gcashError = !(gcash > 0)
+    ? 'Type the GCash amount.'
+    : gcash > total
+      ? `GCash can be at most ${peso(total)}. Cash covers the rest.`
+      : undefined;
+  const rest = gcashError ? total : total - gcash;
+  const offered = parsePesos(cashText);
+  const cashValid = offered === undefined || (Number.isInteger(offered) && offered > 0);
+  const cash = offered === undefined ? rest : Math.min(offered, rest);
+  return { gcash, gcashError, rest, offered, cashValid, cash, change: offered !== undefined && offered > rest ? offered - rest : 0, left: rest - cash };
+}
+
+/** The money taken on an order, in one line: "₱100.00 GCash + ₱135.00 cash". */
+export const paidText = (payments: { method: 'cash' | 'gcash'; amount: number }[]) =>
+  payments.map((p) => `${peso(p.amount)} ${p.method === 'gcash' ? 'GCash' : 'cash'}`).join(' + ');
