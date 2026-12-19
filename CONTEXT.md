@@ -115,7 +115,7 @@ Shop cash or GCash handed over to an owner.
 _Avoid_: Withdrawal, transfer
 
 **Cash closing**:
-The end-of-day blind count of the cash drawer: staff enter what they counted before seeing the expected amount, and the difference is the over or short.
+The end-of-day count of the cash drawer: staff see the cash the drawer should hold, enter what they counted, and the difference is the over or short.
 _Avoid_: Reconciliation, cash-out
 
 **Ledger**:

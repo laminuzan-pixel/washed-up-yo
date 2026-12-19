@@ -149,17 +149,17 @@ test('searching replaces the lanes with the results, and emptying it brings them
   await expect(page.getByRole('region', { name: 'Ready', exact: true })).toBeVisible();
 });
 
-test('the blind cash count shows over or short only after confirming, in 2 steps', async ({ page }) => {
+test('the cash count shows the expected drawer cash up front, and over or short after confirming, in 2 steps', async ({ page }) => {
   await page.goto('/counter');
   await page.getByRole('button', { name: 'Close cash' }).click();
   const dialog = page.getByRole('dialog', { name: 'Close cash' });
+  await expect(dialog.getByRole('status')).toContainText(/Should be in the drawer\s*₱[\d,.]+/);
   await keypad(page, '1000');
   const s = steps(page);
   await s.tap('Close cash', dialog);
   const confirm = page.getByRole('alertdialog');
   await expect(confirm).toContainText('Close cash with ₱1,000.00 counted?');
-  await expect(confirm).not.toContainText('Expected');
-  await expect(dialog).not.toContainText('Expected');
+  await expect(confirm).toContainText(/The drawer (matches|should have ₱[\d,.]+)/);
   await s.tap('Confirm count');
   await expect(dialog).toContainText(/(Short|Over) ₱[\d,.]+|Drawer matches/i);
   await expect(dialog).toContainText('Expected');

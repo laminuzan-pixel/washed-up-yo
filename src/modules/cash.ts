@@ -1,4 +1,4 @@
-// Cash: adjustments, remittances, the GCash account's owner, expected drawer cash and the blind cash closing.
+// Cash: adjustments, remittances, the GCash account's owner, expected drawer cash and the cash closing.
 import { and, asc, desc, eq, gt, lte } from 'drizzle-orm';
 import { cashClosing, cashMovement, owner, profitAllocation, setting } from '@/db/schema';
 import type { Db, Tx } from '@/db/types';
@@ -133,7 +133,7 @@ export async function setGcashOwner(ctx: Ctx, input: { ownerId: string }) {
   });
 }
 
-/** The blind count: staff enter what they counted and see the expected amount only after confirming. */
+/** The end-of-day count: staff see the expected cash, enter what they counted, and the difference is saved. */
 export async function closeCash(ctx: Ctx, input: { counted: number; idempotencyKey?: string }) {
   if (!Number.isInteger(input.counted) || input.counted < 0) return error('Enter the cash you counted', 'Count every bill and coin in the drawer.', 'counted');
   const day = manilaDay(ctx.now);

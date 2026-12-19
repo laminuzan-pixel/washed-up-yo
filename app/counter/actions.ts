@@ -2,6 +2,8 @@
 // The counter's commands, run on the tablet's own copy so they work without internet (see tablet-client.tsx). The names
 // and inputs match the owner pages' server actions, so the shared screens take either.
 import type { CommandResult } from '@/domain/result';
+import { manilaDay } from '@/domain/time';
+import { expectedCash } from '@/modules/cash';
 import { searchCustomers } from '@/modules/customers';
 import type { ExpenseFields, ExpenseInput } from '@/modules/expenses';
 import type { EditOrderInput, PlaceOrderInput, ReleaseInput } from '@/modules/orders';
@@ -25,6 +27,12 @@ export async function searchCustomersAction(query: string) {
 export async function checkVoucherAction(input: { code: string; customerId: string | null; total: number }) {
   const t = await tablet();
   return (await t.actor()) ? checkVoucherCode(t.db, { ...input, now: new Date() }) : { ok: false as const, reason: 'No one is clocked in' };
+}
+
+/** The cash the drawer should hold right now, from the tablet's copy; null when no one is clocked in. */
+export async function expectedCashAction() {
+  const t = await tablet();
+  return (await t.actor()) ? expectedCash(t.db, manilaDay(new Date())) : null;
 }
 
 export const placeOrderAction = (input: PlaceOrderInput) =>
