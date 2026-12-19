@@ -21,7 +21,8 @@ export type PlaceOrderInput = {
   lines: LineInput[];
   pickupOn?: string | null;
   instructions?: string;
-  payment: { method: 'later' } | { method: Method; offered?: number };
+  /** Split: an exact GCash amount, with cash (offered, or the exact rest when empty) covering the rest. Change comes only from cash. */
+  payment: { method: 'later' } | { method: Method; offered?: number } | { method: 'split'; gcash: number; offered?: number };
   /** One voucher per order; blank means none. */
   voucherCode?: string;
   /** Set by the shop device, which picks the ids and order number itself so they stay the same once synced. */
@@ -50,7 +51,8 @@ export async function placeOrder(ctx: Ctx, input: PlaceOrderInput) {
 
   const pay = input.payment;
   if (pay.method !== 'later') {
-    if (pay.method !== 'cash' && pay.method !== 'gcash') return error('Choose Cash, GCash or Pay on pickup', undefined, 'method');
+    if (pay.method !== 'cash' && pay.method !== 'gcash' && pay.method !== 'split') return error('Choose Cash, GCash, Split or Pay on pickup', undefined, 'method');
+    if (pay.method === 'split' && !(Number.isInteger(pay.gcash) && pay.gcash > 0)) return error('Enter the GCash amount', 'It must be above ₱0.', 'gcash');
     const bad = checkOffered(pay.offered);
     if (bad) return bad;
   }
@@ -93,6 +95,9 @@ export async function placeOrder(ctx: Ctx, input: PlaceOrderInput) {
       discount = v.discount;
       voucherId = v.voucherId!;
     }
+    const total = priced.total - discount;
+    if (pay.method === 'split' && pay.gcash > total)
+      return error(`GCash can be at most ${peso(total)}`, 'That’s the whole order. Cash covers the rest; change comes only from cash.', 'gcash');
 
     const [o] = await tx
       .insert(order)
@@ -105,7 +110,7 @@ export async function placeOrder(ctx: Ctx, input: PlaceOrderInput) {
         discount,
         voucherId,
         addOnFee: priced.addOnFee,
-        total: priced.total - discount,
+        total,
         pickupOn,
         instructions: input.instructions?.trim() || null,
         businessDay: manilaDay(ctx.now),
@@ -119,7 +124,12 @@ export async function placeOrder(ctx: Ctx, input: PlaceOrderInput) {
 
     let payText = 'Pay on pickup — saved as unpaid.';
     let change = 0;
-    if (pay.method !== 'later') {
+    if (pay.method === 'split') {
+      const g = await recordPayment(tx, ctx, o, 'gcash', pay.gcash, o.total);
+      const c = g.due > 0 ? await recordPayment(tx, ctx, o, 'cash', pay.offered, g.due) : { amount: 0, change: 0, due: 0 };
+      change = c.change;
+      payText = `${peso(g.amount)} GCash + ${peso(c.amount)} cash` + (c.due > 0 ? ` · ${peso(c.due)} still due.` : ' · fully paid.') + changeText(c.change);
+    } else if (pay.method !== 'later') {
       const r = await recordPayment(tx, ctx, o, pay.method, pay.offered, o.total);
       change = r.change;
       payText = `${peso(r.amount)} by ${methodLabel(pay.method)}` + (r.due > 0 ? ` · ${peso(r.due)} still due.` : ' · fully paid.') + changeText(r.change);

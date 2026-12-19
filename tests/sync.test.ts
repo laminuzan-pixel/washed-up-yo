@@ -27,6 +27,24 @@ describe('waiting changes from the shop device', () => {
     expect(o).toMatchObject({ number: 'WUY-00501', customerName: 'Maria Santos', takenBy: 'Vangie', createdAt: new Date(at) });
   });
 
+  it('keep a split payment taken offline as its two payments', async () => {
+    const shop = await counterShop();
+    const orderId = '7d1c2c4e-8f0a-4b8e-9c3e-333333333333';
+    const r = await applyChanges(shop.db, shop.deviceId, shop.now(), [
+      change('k1', '2026-11-14T01:00:00.000Z', shop.vangie, 'placeOrder', {
+        ids: { order: orderId },
+        number: 501,
+        customer: { name: 'Maria' },
+        lines: shop.lines({ White: 6 }),
+        payment: { method: 'split', gcash: 15000, offered: 20000 },
+      }),
+    ]);
+    expect(r).toEqual({ applied: 1, problems: 0 });
+    const o = await getOrder(shop.db, orderId);
+    expect(o).toMatchObject({ paid: 25100, paymentStatus: 'Paid' });
+    expect(o!.payments.map((p) => [p.method, p.amount]).sort()).toEqual([['cash', 10100], ['gcash', 15000]]);
+  });
+
   it('sent twice, after a sync cut off halfway, are saved once', async () => {
     const shop = await counterShop();
     const orderId = '7d1c2c4e-8f0a-4b8e-9c3e-222222222222';
