@@ -8,6 +8,7 @@ import {
   expense,
   expenseCategory,
   order,
+  owner,
   payment,
   payrollLine,
   payrollRun,
@@ -71,10 +72,11 @@ export async function moneyMoves(q: Db | Tx, r: Range = {}): Promise<Move[]> {
   // Independent reads, sent together: one round trip's wait instead of six.
   const [pays, cashMoves, exps, advs, runs, profits] = await Promise.all([
     q
-      .select({ p: payment, number: order.number, name: customer.name })
+      .select({ p: payment, number: order.number, name: customer.name, holder: owner.name })
       .from(payment)
       .innerJoin(order, eq(order.id, payment.orderId))
       .innerJoin(customer, eq(customer.id, order.customerId))
+      .leftJoin(owner, eq(owner.id, payment.heldBy))
       .where(inRange(payment.businessDay, r)),
     q.select().from(cashMovement).where(inRange(cashMovement.businessDay, r)),
     q
@@ -99,19 +101,22 @@ export async function moneyMoves(q: Db | Tx, r: Range = {}): Promise<Move[]> {
       .where(inRange(profitPayout.businessDay, r)),
   ]);
 
-  for (const { p, number, name } of pays)
+  for (const { p, number, name, holder } of pays) {
+    // Cash an owner took away from the counter: they hold it, so they owe the shop that much (a refund, that much less).
+    const held = p.method === 'cash' ? p.heldBy : null;
     moves.push({
       at: p.createdAt,
       day: p.businessDay,
       kind: p.isRefund ? 'refund' : 'payment',
-      description: `${orderNumber(number)} · ${name} · ${p.method === 'cash' ? 'cash' : 'GCash'}`,
-      cash: p.method === 'cash' ? p.amount : 0,
+      description: `${orderNumber(number)} · ${name} · ${p.method === 'gcash' ? 'GCash' : held ? `cash held by ${holder}` : 'cash'}`,
+      cash: p.method === 'cash' && !held ? p.amount : 0,
       gcash: p.method === 'gcash' ? p.amount : 0,
-      ownerId: null,
-      ownerDelta: 0,
+      ownerId: held,
+      ownerDelta: held ? -p.amount : 0,
       by: p.createdBy,
       link: `/admin/orders?order=${p.orderId}`,
     });
+  }
 
   for (const m of cashMoves)
     moves.push({

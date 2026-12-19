@@ -1,6 +1,6 @@
 // Orders: placement and pricing, order lines (price snapshot), status moves, undo, release.
 import { and, asc, desc, eq, gt, gte, inArray, isNull, ne, or, sql } from 'drizzle-orm';
-import { customer, order, orderLine, orderStatusChange, payment, service, voucher, voucherUse } from '@/db/schema';
+import { customer, order, orderLine, owner, orderStatusChange, payment, service, voucher, voucherUse } from '@/db/schema';
 import type { Db, Tx } from '@/db/types';
 import { runWrite, type Ctx } from '@/db/write';
 import { peso } from '@/domain/money';
@@ -398,15 +398,17 @@ export async function voidOrder(ctx: Ctx, input: { orderId: string; reason: stri
     const reason = input.reason?.trim();
     if (!reason) return error('Give a reason for the void', 'Say why, so every void is explained.', 'reason');
 
+    // Cash an owner holds is refunded by that owner, not from the drawer.
     const byMethod = await tx
-      .select({ method: payment.method, paid: sql<number>`sum(${payment.amount})::int` })
+      .select({ method: payment.method, heldBy: payment.heldBy, holder: owner.name, paid: sql<number>`sum(${payment.amount})::int` })
       .from(payment)
+      .leftJoin(owner, eq(owner.id, payment.heldBy))
       .where(eq(payment.orderId, o.id))
-      .groupBy(payment.method)
-      .orderBy(asc(payment.method));
+      .groupBy(payment.method, payment.heldBy, owner.name)
+      .orderBy(asc(payment.method), asc(payment.heldBy));
     const refunds = byMethod.filter((m) => m.paid > 0);
     const paid = refunds.reduce((t, m) => t + m.paid, 0);
-    const token = `void:${o.id}:${refunds.map((m) => `${m.method}=${m.paid}`).join(',')}`;
+    const token = `void:${o.id}:${refunds.map((m) => `${m.method}${m.heldBy ? `@${m.heldBy}` : ''}=${m.paid}`).join(',')}`;
     // Every void is confirmed: with money taken the summary names the refund; without, it can't be undone either.
     if (input.confirmToken !== token)
       return {
@@ -414,7 +416,7 @@ export async function voidOrder(ctx: Ctx, input: { orderId: string; reason: stri
         title: paid > 0 ? `Void ${no} and refund ${peso(paid)}?` : `Void ${no}?`,
         detail:
           paid > 0
-            ? 'Refund: ' + refunds.map((m) => `${peso(m.paid)} ${m.method === 'cash' ? 'cash from the drawer' : 'GCash'}`).join(' + ') + '. The order is kept, marked Voided.'
+            ? 'Refund: ' + refunds.map((m) => `${peso(m.paid)} ${m.method === 'gcash' ? 'GCash' : m.heldBy ? `cash from ${m.holder}` : 'cash from the drawer'}`).join(' + ') + '. The order is kept, marked Voided.'
             : 'Nothing was paid. The order is kept, marked Voided, and can’t be moved again.',
         token,
       } as const;
@@ -422,7 +424,7 @@ export async function voidOrder(ctx: Ctx, input: { orderId: string; reason: stri
     const by = actorRef(ctx.actor);
     const businessDay = manilaDay(ctx.now);
     for (const m of refunds)
-      await tx.insert(payment).values({ orderId: o.id, method: m.method, amount: -m.paid, isRefund: true, businessDay, createdAt: ctx.now, createdBy: by });
+      await tx.insert(payment).values({ orderId: o.id, method: m.method, amount: -m.paid, isRefund: true, heldBy: m.heldBy, businessDay, createdAt: ctx.now, createdBy: by });
     await recordStatus(tx, ctx, o, 'voided', 'void');
     await tx.update(order).set({ voidReason: reason, voidedAt: ctx.now, voidedBy: by }).where(eq(order.id, o.id));
     const was = o.status.charAt(0).toUpperCase() + o.status.slice(1);

@@ -264,6 +264,8 @@ export const payment = pgTable(
     /** Negative for refunds. */
     amount: integer('amount').notNull(),
     isRefund: boolean('is_refund').notNull().default(false),
+    /** Cash an owner took away from the counter (on the dashboard): it is in their hands, not the drawer. */
+    heldBy: text('held_by').references(() => owner.id),
     businessDay: date('business_day').notNull(),
     createdAt: createdAt(),
     createdBy: createdBy().notNull(),

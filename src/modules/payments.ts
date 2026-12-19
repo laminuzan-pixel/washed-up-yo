@@ -42,7 +42,9 @@ export async function recordPayment(tx: Tx, ctx: Ctx, o: OrderRow, method: Metho
   const change = offered !== undefined && offered > due ? offered - due : 0;
   const businessDay = manilaDay(ctx.now);
   const by = actorRef(ctx.actor);
-  await tx.insert(payment).values({ orderId: o.id, method, amount, businessDay, createdAt: ctx.now, createdBy: by });
+  // An owner off the counter tablet keeps the cash they take; it never reaches the drawer.
+  const heldBy = method === 'cash' && ctx.actor.kind === 'owner' && !ctx.actor.deviceId ? ctx.actor.ownerId : null;
+  await tx.insert(payment).values({ orderId: o.id, method, amount, heldBy, businessDay, createdAt: ctx.now, createdBy: by });
   if (change && method === 'gcash')
     await tx.insert(cashMovement).values({
       businessDay,
@@ -123,7 +125,8 @@ export async function editPayment(ctx: Ctx, input: { paymentId: string; amount: 
     const after = { amount: input.amount, method: input.method };
     const changed = await recordChange(tx, ctx, { entity: 'payment', entityId: p.id, reason: input.reason, before: { amount: p.amount, method: p.method }, after });
     if (!changed) return success({ paymentId: p.id }, 'Nothing changed');
-    await tx.update(payment).set(after).where(eq(payment.id, p.id));
+    // Changed to GCash, it went to the GCash account, not into an owner's hands.
+    await tx.update(payment).set({ ...after, ...(input.method === 'gcash' ? { heldBy: null } : {}) }).where(eq(payment.id, p.id));
     return success({ paymentId: p.id }, `Payment updated · ${peso(input.amount)} ${methodLabel(input.method)} for ${no}`);
   });
 }
