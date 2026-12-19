@@ -6,8 +6,8 @@ import { runWrite, type Ctx } from '@/db/write';
 import { peso } from '@/domain/money';
 import { describeLoad, orderNumber, paymentStatus, priceOrder, type LineInput, type OrderStatus } from '@/domain/pricing';
 import { actorRef, error, ownerOnly, success, warning } from '@/domain/result';
-import { daysBetween, manilaDay, startOfManilaDay } from '@/domain/time';
-import { checkEdit } from './cash';
+import { daysBetween, manilaDateTime, manilaDay, startOfManilaDay } from '@/domain/time';
+import { checkEdit, monthClosed } from './cash';
 import { getAddOnSettings } from './catalog';
 import { normalizeName } from './customers';
 import { recordChange } from './history';
@@ -189,6 +189,74 @@ export async function editOrder(ctx: Ctx, input: EditOrderInput) {
     else if (v) await tx.update(voucherUse).set({ releasedAt: ctx.now }).where(use);
     const dropped = v && !keepVoucher ? `${v.code} no longer applies (it needs ${peso(v.minimumServices)} in services), so it was removed. ` : '';
     return success({ orderId: o.id }, `${no} updated · ${peso(total)}`, dropped + (total > paid ? `${peso(total - paid)} still due.` : 'Fully paid.'));
+  });
+}
+
+// ── Fixing an order's dates (owners) ─────────────────────────────────────
+/** ISO date-times; leave one out to keep it. */
+export type OrderDatesInput = { orderId: string; dropOff?: string; ready?: string; collected?: string; reason: string; idempotencyKey?: string };
+
+/**
+ * Corrects when an order came in (its drop-off, which moves its sales), was moved to Ready (which moves its washed
+ * count) or was released. Owner only, with a reason, on any order that isn't voided. The dates stay in order and in
+ * the past, a date is only set once the order reached it, and closed months stay as they are. Payments keep their dates.
+ */
+export async function editOrderDates(ctx: Ctx, input: OrderDatesInput) {
+  const denied = ownerOnly(ctx.actor, 'fix an order’s dates');
+  if (denied) return denied;
+  if (!input.reason?.trim()) return error('Give a reason for the change', 'Dates move sales and the washed count, so every change is kept with its reason.', 'reason');
+  const asked: Partial<Record<'dropOff' | 'ready' | 'collected', Date>> = {};
+  for (const field of ['dropOff', 'ready', 'collected'] as const) {
+    const v = input[field];
+    if (!v) continue;
+    const at = new Date(v);
+    if (Number.isNaN(at.getTime())) return error('Pick a date and time', undefined, field);
+    if (at > ctx.now) return error('That’s in the future', 'Pick a time that has already passed.', field);
+    asked[field] = at;
+  }
+  return runWrite(ctx.db, input.idempotencyKey, async (tx) => {
+    const o = /^[0-9a-f-]{36}$/.test(input.orderId ?? '') ? await lockOrder(tx, input.orderId) : undefined;
+    if (!o || o.kind !== 'laundry') return error('That order wasn’t found');
+    const no = orderNumber(o.number);
+    if (o.status === 'voided') return error(`${no} is Voided`, 'A voided order’s dates stay as they are.');
+    const moves = await tx.select().from(orderStatusChange).where(eq(orderStatusChange.orderId, o.id)).orderBy(asc(orderStatusChange.id));
+    // The move that made it Ready now (an undone one doesn't count), and the release that made it Collected.
+    const readyMove = o.status === 'ready' || o.status === 'collected' ? moves.findLast((m) => m.kind === 'advance' && m.to === 'ready') : undefined;
+    const releaseMove = o.status === 'collected' ? moves.findLast((m) => m.kind === 'release') : undefined;
+    if (asked.ready && !readyMove) return error(`${no} isn’t Ready yet`, 'Move it to Ready first, then fix the time.', 'ready');
+    if (asked.collected && !releaseMove) return error(`${no} isn’t Collected yet`, 'Release it first, then fix the time.', 'collected');
+
+    const dropOff = asked.dropOff ?? o.createdAt;
+    const ready = asked.ready ?? readyMove?.createdAt;
+    const collected = asked.collected ?? releaseMove?.createdAt;
+    const timeOf = (m: (typeof moves)[number]) => (m.id === readyMove?.id ? ready! : m.id === releaseMove?.id ? collected! : m.createdAt);
+    const early = moves.find((m) => timeOf(m) < dropOff);
+    if (early) {
+      const field = early.id === readyMove?.id ? 'ready' : early.id === releaseMove?.id ? 'collected' : 'dropOff';
+      return error('A move can’t be before the drop-off', `${no} came in ${manilaDateTime(dropOff)} but was moved to ${label(early.to)} ${manilaDateTime(timeOf(early))}.`, field);
+    }
+    if (ready && collected && collected < ready) return error('Collected can’t be before Ready', `${no} was moved to Ready ${manilaDateTime(ready)}.`, asked.collected ? 'collected' : 'ready');
+
+    const dropMoved = dropOff.getTime() !== o.createdAt.getTime();
+    const locked =
+      (dropMoved ? await monthClosed(tx, o.businessDay) : null) ??
+      (await Promise.all(Object.entries(asked).map(([, at]) => monthClosed(tx, manilaDay(at))))).find(Boolean) ??
+      null;
+    if (locked) return locked;
+
+    const iso = (d: Date | null | undefined) => d?.toISOString() ?? null;
+    const changed = await recordChange(tx, ctx, {
+      entity: 'order',
+      entityId: o.id,
+      reason: input.reason,
+      before: { dropOff: iso(o.createdAt), readyAt: iso(readyMove?.createdAt), collectedAt: iso(releaseMove?.createdAt) },
+      after: { dropOff: iso(dropOff), readyAt: iso(ready), collectedAt: iso(collected) },
+    });
+    if (!changed) return success({ orderId: o.id }, 'Nothing changed');
+    await tx.update(order).set({ createdAt: dropOff, businessDay: manilaDay(dropOff), ...(releaseMove ? { collectedAt: collected } : {}) }).where(eq(order.id, o.id));
+    if (readyMove) await tx.update(orderStatusChange).set({ createdAt: ready! }).where(eq(orderStatusChange.id, readyMove.id));
+    if (releaseMove) await tx.update(orderStatusChange).set({ createdAt: collected! }).where(eq(orderStatusChange.id, releaseMove.id));
+    return success({ orderId: o.id }, `${no} dates updated`, 'Payments keep their own dates.');
   });
 }
 

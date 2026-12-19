@@ -6,7 +6,7 @@ import type { Ctx } from '@/db/write';
 import { peso } from '@/domain/money';
 import { orderNumber } from '@/domain/pricing';
 import { actorRef } from '@/domain/result';
-import { manilaDay, manilaTime, shortDay } from '@/domain/time';
+import { manilaDateTime, manilaDay, manilaTime, shortDay } from '@/domain/time';
 import { personNames } from './identity';
 
 /** Records only the fields that changed. Returns false when nothing changed. */
@@ -49,6 +49,9 @@ const FIELD: Record<string, string> = {
   counted: 'Counted',
   status: 'Status',
   refunded: 'Refunded',
+  dropOff: 'Drop-off',
+  readyAt: 'Ready',
+  collectedAt: 'Collected',
 };
 const RECORD: Record<string, string> = { expense: 'Expense', payment: 'Payment', attendance: 'Attendance', order: 'Order', cash_closing: 'Cash closing' };
 
@@ -83,6 +86,7 @@ export async function describeHistory(db: Db, rows: Awaited<ReturnType<typeof li
     if (key === 'paidBy') return v === 'shop' ? 'Shop' : `${names.get(String(v)) ?? 'Unknown'} (personally)`;
     if (key === 'businessDay' || key === 'pickupOn') return shortDay(String(v));
     if (key === 'clockIn' || key === 'clockOut') return manilaTime(new Date(String(v)));
+    if (key === 'dropOff' || key === 'readyAt' || key === 'collectedAt') return manilaDateTime(new Date(String(v)));
     return String(v);
   };
   return rows.map((r) => ({

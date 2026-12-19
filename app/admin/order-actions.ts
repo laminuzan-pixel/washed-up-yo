@@ -1,7 +1,7 @@
 'use server';
 // The order panel's actions for an owner on their own login (same commands as the counter, as the owner).
 import { revalidatePath } from 'next/cache';
-import { advanceOrder, editOrder, moveOrders, payAndRelease, releaseOrder, undoStatusChange, voidOrder, type EditOrderInput } from '@/modules/orders';
+import { advanceOrder, editOrder, editOrderDates, moveOrders, payAndRelease, releaseOrder, undoStatusChange, voidOrder, type EditOrderInput, type OrderDatesInput } from '@/modules/orders';
 import { editPayment, takePayment, type PaymentInput } from '@/modules/payments';
 import { requireOwner } from '@/server/session';
 
@@ -45,4 +45,8 @@ export async function editPaymentAction(input: { paymentId: string; amount: numb
 
 export async function editOrderAction(input: EditOrderInput) {
   return asOwner((ctx) => editOrder(ctx, input));
+}
+
+export async function editOrderDatesAction(input: OrderDatesInput) {
+  return asOwner((ctx) => editOrderDates(ctx, input));
 }
