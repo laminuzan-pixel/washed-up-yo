@@ -1,6 +1,6 @@
 // Change history: append-only. This module only adds and reads entries; nothing updates or deletes them.
 import { and, desc, eq, inArray } from 'drizzle-orm';
-import { attendance, cashClosing, changeHistory, customer, expense, expenseCategory, order, payment, staff } from '@/db/schema';
+import { attendance, cashClosing, changeHistory, customer, expense, expenseCategory, order, ownerInvestment, payment, staff } from '@/db/schema';
 import type { Db, Tx } from '@/db/types';
 import type { Ctx } from '@/db/write';
 import { peso } from '@/domain/money';
@@ -38,6 +38,9 @@ const FIELD: Record<string, string> = {
   paidBy: 'Paid from',
   supplier: 'Supplier',
   orInvoiceNo: 'OR no.',
+  ownerId: 'Owner',
+  day: 'Date',
+  note: 'What it was for',
   receiptKey: 'Receipt',
   businessDay: 'Date',
   clockIn: 'Clocked in',
@@ -53,7 +56,7 @@ const FIELD: Record<string, string> = {
   readyAt: 'Ready',
   collectedAt: 'Collected',
 };
-const RECORD: Record<string, string> = { expense: 'Expense', payment: 'Payment', attendance: 'Attendance', order: 'Order', cash_closing: 'Cash closing' };
+const RECORD: Record<string, string> = { expense: 'Expense', payment: 'Payment', attendance: 'Attendance', order: 'Order', cash_closing: 'Cash closing', investment: 'Investment' };
 
 /**
  * Change history in words: each entry's record ("Expense", "LPG refill · Nov 17") and its changes as labelled before/after
@@ -61,18 +64,20 @@ const RECORD: Record<string, string> = { expense: 'Expense', payment: 'Payment',
  */
 export async function describeHistory(db: Db, rows: Awaited<ReturnType<typeof listHistory>>) {
   const ids = (entity: string) => [...new Set(rows.filter((r) => r.entity === entity).map((r) => r.entityId))];
-  const [expenses, payments, shifts, orders, closings, categories, names] = await Promise.all([
+  const [expenses, payments, shifts, orders, closings, investments, categories, names] = await Promise.all([
     ids('expense').length ? db.select({ id: expense.id, description: expense.description, day: expense.businessDay, category: expenseCategory.name }).from(expense).innerJoin(expenseCategory, eq(expenseCategory.id, expense.categoryId)).where(inArray(expense.id, ids('expense'))) : [],
     ids('payment').length ? db.select({ id: payment.id, number: order.number, name: customer.name }).from(payment).innerJoin(order, eq(order.id, payment.orderId)).innerJoin(customer, eq(customer.id, order.customerId)).where(inArray(payment.id, ids('payment'))) : [],
     ids('attendance').length ? db.select({ id: attendance.id, at: attendance.clockIn, name: staff.name }).from(attendance).innerJoin(staff, eq(staff.id, attendance.staffId)).where(inArray(attendance.id, ids('attendance'))) : [],
     ids('order').length ? db.select({ id: order.id, number: order.number, name: customer.name }).from(order).innerJoin(customer, eq(customer.id, order.customerId)).where(inArray(order.id, ids('order'))) : [],
     ids('cash_closing').length ? db.select({ id: cashClosing.id, day: cashClosing.businessDay }).from(cashClosing).where(inArray(cashClosing.id, ids('cash_closing'))) : [],
+    ids('investment').length ? db.select({ id: ownerInvestment.id, note: ownerInvestment.note, day: ownerInvestment.day }).from(ownerInvestment).where(inArray(ownerInvestment.id, ids('investment'))) : [],
     db.select({ id: expenseCategory.id, name: expenseCategory.name }).from(expenseCategory),
     personNames(db),
   ]);
   const label = new Map<string, string>([
     ...expenses.map((e) => [e.id, `${e.description || e.category} · ${shortDay(e.day)}`] as const),
     ...closings.map((c) => [c.id, `Cash count · ${shortDay(c.day)}`] as const),
+    ...investments.map((i) => [i.id, `${i.note} · ${shortDay(i.day)}`] as const),
     ...[...payments, ...orders].map((p) => [p.id, `${orderNumber(p.number)} · ${p.name}`] as const),
     ...shifts.map((a) => [a.id, `${a.name} · ${new Date(`${manilaDay(a.at)}T00:00:00Z`).toLocaleDateString('en-US', { timeZone: 'UTC', weekday: 'short', month: 'short', day: 'numeric' })}`] as const),
   ]);
@@ -84,7 +89,8 @@ export async function describeHistory(db: Db, rows: Awaited<ReturnType<typeof li
     if (key === 'method') return v === 'gcash' ? 'GCash' : v === 'cash' ? 'Cash' : String(v);
     if (key === 'categoryId') return category.get(String(v)) ?? 'Unknown';
     if (key === 'paidBy') return v === 'shop' ? 'Shop' : `${names.get(String(v)) ?? 'Unknown'} (personally)`;
-    if (key === 'businessDay' || key === 'pickupOn') return shortDay(String(v));
+    if (key === 'businessDay' || key === 'pickupOn' || key === 'day') return shortDay(String(v));
+    if (key === 'ownerId') return names.get(`owner:${v}`) ?? 'Unknown';
     if (key === 'clockIn' || key === 'clockOut') return manilaTime(new Date(String(v)));
     if (key === 'dropOff' || key === 'readyAt' || key === 'collectedAt') return manilaDateTime(new Date(String(v)));
     return String(v);

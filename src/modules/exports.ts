@@ -7,6 +7,7 @@ import { manilaTime } from '@/domain/time';
 import { attendanceReview } from './attendance';
 import { listCustomers } from './customers';
 import { listExpenses } from './expenses';
+import { listInvestments } from './investments';
 import { personNames } from './identity';
 import { getPayroll } from './payroll';
 import { MOVE_LABEL, moneyMoves, type MoveKind } from './ledger';
@@ -27,7 +28,7 @@ import {
   voucherReport,
 } from './reports';
 
-export type ReportName = 'ledger' | 'money' | 'operations' | 'people' | 'expenses' | 'payroll' | 'attendance' | 'closings' | 'customers';
+export type ReportName = 'ledger' | 'money' | 'operations' | 'people' | 'expenses' | 'payroll' | 'attendance' | 'closings' | 'customers' | 'investments';
 type Range = { from: string; to: string };
 
 export async function exportSheets(db: Db, report: ReportName, range: Range, params: Record<string, string>): Promise<Sheet[] | null> {
@@ -146,6 +147,22 @@ export async function exportSheets(db: Db, report: ReportName, range: Range, par
           { header: 'Counted by', key: 'by' },
         ],
         rows: rows.map((r) => ({ ...r, by: names.get(r.createdBy) ?? '' })),
+      },
+    ];
+  }
+  if (report === 'investments') {
+    // Every entry, whatever the range: the running total only adds up from the first one.
+    return [
+      {
+        name: 'Investments',
+        columns: [
+          { header: 'Date', key: 'day', width: 12 },
+          { header: 'Owner', key: 'name' },
+          { header: 'What it was for', key: 'note', width: 32 },
+          { header: 'Amount', key: 'amount', money: true },
+          { header: 'Total after', key: 'total', money: true },
+        ],
+        rows: await listInvestments(db),
       },
     ];
   }
