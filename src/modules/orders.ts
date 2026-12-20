@@ -584,8 +584,9 @@ export function boardBrief(board: StatusBoard, today: string, longWait = 14) {
     owing: { count: owing.length, due: sumDue(owing) },
     waiting: { count: waiting.length, oldest: waiting[0] ?? null },
     unpaidDropOffs: board.received.filter((c) => c.due > 0 && manilaDay(c.createdAt) === today),
-    /** Still owed on orders that came in today. */
+    /** Still owed on orders that came in today, and how many of them still owe something. */
     dueFromToday: sumDue(droppedToday),
+    unpaidToday: droppedToday.filter((c) => c.due > 0).length,
   };
 }
 

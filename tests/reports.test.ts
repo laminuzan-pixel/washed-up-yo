@@ -244,7 +244,7 @@ describe('today', () => {
   it('sums today’s orders and payments and says who is on shift', async () => {
     const shop = await reportShop();
     const t = await todayFigures(shop.db, shop.now());
-    expect(t).toMatchObject({ day: '2026-11-14', customers: 1, orders: 1, kg: 10, sales: 32200, cash: 0, gcash: 0 });
+    expect(t).toMatchObject({ day: '2026-11-14', customers: 1, orders: 1, kg: 10, sales: 32200, cash: 0, gcash: 0, washed: { orders: 0, kg: 0 } });
     expect(t.onShift.map((s) => s.name)).toEqual(['Vangie']);
   });
 });
