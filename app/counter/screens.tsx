@@ -5,6 +5,7 @@ import { useSearchParams } from 'next/navigation';
 import { useEffect } from 'react';
 import type { Db } from '@/db/types';
 import type { Ctx } from '@/db/write';
+import { paidText } from '@/domain/intake';
 import { peso } from '@/domain/money';
 import { actorRef } from '@/domain/result';
 import { addDays, daysBetween, manilaDay, manilaTime, shortDay } from '@/domain/time';
@@ -20,7 +21,8 @@ import logo from '@/ui/washed-up-logo.webp';
 import { Block, Loading } from '@/ui/skeleton';
 import { BoardSkeleton, CounterBoard, type BoardCard } from './counter-board';
 import { IntakeBar, label, primary, secondary, type AtCounter } from './new/intake-ui';
-import { NewOrderFlow } from './new/new-order-flow';
+import { NewOrderFlow, type IntakePlace } from './new/new-order-flow';
+import { checkVoucherAction, placeOrderAction, searchCustomersAction } from './actions';
 import { atCounter } from './new/person';
 import { OrderSheet } from './order-sheet';
 import { SheetSkeleton } from './sheet';
@@ -149,6 +151,18 @@ function BoardScreen({ q, order }: { q: string; order: string }) {
   );
 }
 
+/** The counter's new order: against the tablet's copy, then the saved screen that prints the bag tag. */
+const counterPlace: IntakePlace = {
+  placeOrder: placeOrderAction,
+  checkVoucher: checkVoucherAction,
+  searchCustomers: searchCustomersAction,
+  navigate: go,
+  home: '/counter',
+  switchHref: '/counter?v=people',
+  // Change isn't stored on the order, so the saved screen is told.
+  savedHref: (r) => `/counter?v=saved&id=${r.orderId}&print=1${r.change ? `&change=${r.change}` : ''}`,
+};
+
 function NewOrderScreen() {
   const r = useCounter(async (ctx) => {
     const [services, addOn, recent, person] = await Promise.all([listServices(ctx.db, { activeOnly: true }), getAddOnSettings(ctx.db), recentCustomers(ctx.db), atCounter(ctx)]);
@@ -164,7 +178,7 @@ function NewOrderScreen() {
   ];
   // Cheapest first, the everyday load on top; A–Z would put Comforter first.
   const byRate = [...services].sort((a, b) => a.rate - b.rate || a.name.localeCompare(b.name));
-  return <NewOrderFlow services={byRate} brackets={addOn.brackets} addOnLabel={addOn.label} recent={recent} person={person} days={days} />;
+  return <NewOrderFlow place={counterPlace} services={byRate} brackets={addOn.brackets} addOnLabel={addOn.label} recent={recent} person={person} days={days} />;
 }
 
 /** After a new order: the number on the printed bag tag, what to hand back, and the receipt printing from this same screen. */
@@ -173,7 +187,8 @@ function SavedScreen({ id, print, change: reported }: { id: string; print: boole
   if (!r) return <Opening />;
   const { o, addOn, person } = r.data;
   if (!o) return <Missing person={person} />;
-  const payment = o.payments.find((p) => !p.isRefund);
+  const payments = o.payments.filter((p) => !p.isRefund);
+  const payment = payments[0];
   // Display only: the change the save reported. It can only exist on an order that was paid in full.
   const change = payment && o.due === 0 && Number.isInteger(reported) && reported > 0 ? reported : 0;
   const money = change
@@ -204,8 +219,8 @@ function SavedScreen({ id, print, change: reported }: { id: string; print: boole
               <h3 className="text-[22px] font-bold">{money.title}</h3>
               <b className="font-display text-[60px] leading-[66px] font-bold whitespace-nowrap tabular-nums max-[479px]:text-[44px]">{peso(money.amount)}</b>
               <p>
-                {payment ? `${peso(payment.amount)} recorded by ${methodLabel(payment.method)}.` : 'Saved as unpaid.'}
-                {change > 0 && payment?.method === 'gcash' && ' Hand the change back from the drawer.'}
+                {payments.length > 1 ? `${paidText(payments)} recorded.` : payment ? `${peso(payment.amount)} recorded by ${methodLabel(payment.method)}.` : 'Saved as unpaid.'}
+                {change > 0 && payments.length === 1 && payment.method === 'gcash' && ' Hand the change back from the drawer.'}
               </p>
             </div>
           </div>

@@ -1,12 +1,13 @@
 import Link from 'next/link';
 import { Fragment } from 'react';
-import { addDays, manilaDay, manilaTime, payPeriod } from '@/domain/time';
+import { addDays, manilaDay, manilaTime, overtimeSteps, payPeriod } from '@/domain/time';
 import { attendanceReview } from '@/modules/attendance';
 import { listStaff } from '@/modules/identity';
+import { listPayrolls } from '@/modules/payroll';
 import { requireOwner } from '@/server/session';
 import { Avatar } from '../customers/avatar';
 import { byDay, dayLabel, Total } from '../money/money-ui';
-import { AddShiftForm, ApproveAllOvertime, ApproveOvertime, CorrectForm } from '../staff/staff-forms';
+import { AddShiftForm, ApproveAllOvertime, ApproveOvertime, CorrectForm, OvertimeForm } from '../staff/staff-forms';
 import { Dialog, hm, PeriodSwitch, periodLabel, s, staffCounts, StaffPage, t } from '../staff/staff-ui';
 
 const PATH = '/admin/attendance';
@@ -19,7 +20,9 @@ export default async function AttendancePage({ searchParams }: { searchParams: P
   const today = manilaDay(now);
   const period = payPeriod(q.day && /^\d{4}-\d{2}-\d{2}$/.test(q.day) ? q.day : today);
   const current = period.start <= today && today <= period.end;
-  const [review, counts, people] = await Promise.all([attendanceReview(db, period, now), staffCounts(db, now), listStaff(db)]);
+  const [review, counts, people, payrolls] = await Promise.all([attendanceReview(db, period, now), staffCounts(db, now), listStaff(db), listPayrolls(db)]);
+  // Once this period's payroll is approved its overtime is settled, so it can't be approved or changed here.
+  const settled = payrolls.some((p) => p.periodStart === period.start && p.status !== 'draft');
   const here = current ? PATH : `${PATH}?day=${period.start}`;
   const withDo = (more: string) => `${here}${here.includes('?') ? '&' : '?'}${more}`;
 
@@ -28,10 +31,11 @@ export default async function AttendancePage({ searchParams }: { searchParams: P
     // Newest day first; within a day, in the order people clocked in.
     .sort((a, b) => b.day.localeCompare(a.day) || a.clockIn.getTime() - b.clockIn.getTime());
   const missing = rows.filter((d) => d.missingClockOut).length;
-  const toApprove = rows.filter((d) => d.extraMinutes > 0 && !d.approvedOvertimeMinutes);
+  const toApprove = settled ? [] : rows.filter((d) => d.extraMinutes > 0 && !d.approvedOvertimeMinutes);
   const waiting = toApprove.length;
   const needs = missing + waiting;
   const fixing = q.do === 'fix' ? rows.find((d) => d.attendanceId === q.id) : undefined;
+  const partOf = q.do === 'ot' && !settled ? rows.find((d) => d.attendanceId === q.id && d.extraMinutes > 0) : undefined;
   const prev = payPeriod(addDays(period.start, -1));
   const next = payPeriod(addDays(period.end, 1));
 
@@ -119,8 +123,13 @@ export default async function AttendancePage({ searchParams }: { searchParams: P
                       </span>
                       <span className={t.aExtra}>{hm(d.extraMinutes)}</span>
                       <span className={t.aOt}>
-                        {d.extraMinutes > 0 && !d.approvedOvertimeMinutes && <ApproveOvertime attendanceId={d.attendanceId} minutes={d.extraMinutes} label={hm(d.extraMinutes)} />}
+                        {d.extraMinutes > 0 && !d.approvedOvertimeMinutes && !settled && <ApproveOvertime attendanceId={d.attendanceId} minutes={d.extraMinutes} label={hm(d.extraMinutes)} />}
                         {d.approvedOvertimeMinutes > 0 && <span className={`${s.pill} ${s.pillOk}`}>Approved {hm(d.approvedOvertimeMinutes)}</span>}
+                        {(d.approvedOvertimeMinutes > 0 || d.extraMinutes > 30) && !settled && (
+                          <Link className={s.link} href={withDo(`do=ot&id=${d.attendanceId}`)} scroll={false}>
+                            {d.approvedOvertimeMinutes ? 'Change' : 'Approve less'}
+                          </Link>
+                        )}
                       </span>
                       <span className={t.aFix}>
                         <Link className={s.link} href={withDo(`do=fix&id=${d.attendanceId}`)} scroll={false}>
@@ -141,6 +150,24 @@ export default async function AttendancePage({ searchParams }: { searchParams: P
       {q.do === 'add' && (
         <Dialog title="Add a missed shift" closeHref={here} hint="For a day someone worked but never clocked in. Kept in the change history with your reason.">
           <AddShiftForm staff={people.filter((p) => p.active)} day={current ? today : period.end} closeHref={here} />
+        </Dialog>
+      )}
+      {partOf && (
+        <Dialog
+          title={`Overtime · ${partOf.name.split(' ')[0]} · ${dayLabel(partOf.day)}`}
+          closeHref={here}
+          hint={`${hm(partOf.extraMinutes)} after the shift. Pick how much counts; you can change it until this period's payroll is approved.`}
+        >
+          <OvertimeForm
+            key={partOf.attendanceId}
+            attendanceId={partOf.attendanceId}
+            approved={partOf.approvedOvertimeMinutes}
+            options={[
+              ...(partOf.approvedOvertimeMinutes ? [{ minutes: 0, label: 'None' }] : []),
+              ...overtimeSteps(partOf.extraMinutes).map((m) => ({ minutes: m, label: m === partOf.extraMinutes ? `All ${hm(m)}` : hm(m) })),
+            ]}
+            closeHref={here}
+          />
         </Dialog>
       )}
       {fixing && (

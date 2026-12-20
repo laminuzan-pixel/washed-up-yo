@@ -1,16 +1,20 @@
 'use client';
-// The blind cash count: enter it, confirm, and only then see whether the drawer matches.
-import { useState } from 'react';
+// The cash count: the drawer's expected cash shows up front, staff enter what they counted, confirm, and see over or short.
+import { useEffect, useState } from 'react';
 import { grouped, pressKey } from '@/domain/intake';
 import { parsePesos, peso } from '@/domain/money';
 import { useCommand } from '@/ui/feedback';
-import { closeCashAction } from './actions';
+import { closeCashAction, expectedCashAction } from './actions';
 import { AmountPad, Confirm, Dialog, note, Problems, useSettled, whenSettled } from './counter-ui';
 import { primary } from './new/intake-ui';
 
 export function CloseCashDialog({ onClose }: { onClose: () => void }) {
   const [counted, setCounted] = useState('');
   const [confirming, setConfirming] = useState(false);
+  const [expected, setExpected] = useState<number | null>(null);
+  useEffect(() => {
+    expectedCashAction().then(setExpected, () => setExpected(null));
+  }, []);
   const [result, setResult] = useState<{ title: string; detail?: string; matches: boolean } | null>(null);
   const close = useCommand(closeCashAction, { quiet: true });
   const settled = useSettled(result);
@@ -52,7 +56,13 @@ export function CloseCashDialog({ onClose }: { onClose: () => void }) {
           </p>
         ) : (
           <>
-            <p className={note}>Count every bill and coin in the drawer. You’ll see if it matches after you confirm.</p>
+            {expected !== null && (
+              <p role="status" className="flex flex-wrap items-baseline justify-between gap-x-2.5 rounded-2xl bg-aqua-100 px-4 py-2">
+                <span className="text-[16px] font-bold">Should be in the drawer</span>
+                <b className="ml-auto font-display text-[28px] leading-[34px] font-bold whitespace-nowrap tabular-nums">{peso(expected)}</b>
+              </p>
+            )}
+            <p className={note}>Count every bill and coin in the drawer and type what you counted.</p>
             <AmountPad name="You counted" value={`₱${grouped(counted || '0')}`} onKey={key} />
             <Problems errors={close.errors} />
           </>
@@ -61,7 +71,7 @@ export function CloseCashDialog({ onClose }: { onClose: () => void }) {
       {confirming && value !== undefined && (
         <Confirm
           title={`Close cash with ${peso(value)} counted?`}
-          detail="You’ll see whether the drawer matches after confirming. After that, only an owner can fix the count."
+          detail={`${expected === null ? '' : value === expected ? 'The drawer matches. ' : `The drawer should have ${peso(expected)}. `}After confirming, only an owner can fix the count.`}
           go="Confirm count"
           pending={close.pending}
           onConfirm={confirm}

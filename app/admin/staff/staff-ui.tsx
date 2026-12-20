@@ -4,6 +4,7 @@ import type { Db } from '@/db/types';
 import { manilaDay, payPeriod } from '@/domain/time';
 import { attendanceReview } from '@/modules/attendance';
 import { listPayrolls } from '@/modules/payroll';
+import { DialogKeys } from '@/ui/dialog-keys';
 import { Exit } from '@/ui/motion';
 import { s } from '../money/money-ui';
 import t from './staff.module.css';
@@ -137,6 +138,7 @@ export function Dialog({ title, closeHref, hint, wide, children }: { title: stri
         {hint && <p className={s.hint}>{hint}</p>}
         {children}
       </div>
+      <DialogKeys closeHref={closeHref} />
     </Exit>
   );
 }

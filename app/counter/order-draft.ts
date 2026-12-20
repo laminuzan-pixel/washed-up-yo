@@ -9,6 +9,7 @@ export function useOrderDraft(o: OrderDetail) {
   const [lines, setLines] = useState<DraftLine[]>(() => o.lines.map((l, i) => ({ key: i, serviceId: l.serviceId, quantity: String(l.quantity) })));
   const [pickupOn, setPickupOn] = useState(o.pickupOn ?? '');
   const [instructions, setInstructions] = useState(o.instructions ?? '');
+  const [voucherCode, setVoucherCode] = useState(o.voucherCode ?? '');
   const [reason, setReason] = useState('');
   const choices = o.serviceChoices;
   const set = (key: number, patch: Partial<DraftLine>) => setLines((ls) => ls.map((l) => (l.key === key ? { ...l, ...patch } : l)));
@@ -19,6 +20,8 @@ export function useOrderDraft(o: OrderDetail) {
     setPickupOn,
     instructions,
     setInstructions,
+    voucherCode,
+    setVoucherCode,
     reason,
     setReason,
     set,
@@ -29,6 +32,7 @@ export function useOrderDraft(o: OrderDetail) {
       lines: lines.map((l) => ({ serviceId: l.serviceId, quantity: Number(l.quantity) || 0 })),
       pickupOn: pickupOn || null,
       instructions,
+      voucherCode,
       reason,
     }),
   };

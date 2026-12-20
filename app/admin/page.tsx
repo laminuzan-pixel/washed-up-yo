@@ -98,9 +98,14 @@ export default async function TodayPage({ searchParams }: { searchParams: Promis
             {t.onShift.length ? `On shift: ${t.onShift.map((s) => s.name).join(', ')}` : 'Nobody is clocked in'}
           </Link>
         </div>
-        <a href="#quick-expense" className="flex min-h-11 items-center rounded-xl bg-white px-5 font-semibold ring-1 ring-line-strong hover:bg-soap-100">
-          Add expense
-        </a>
+        <div className="flex flex-wrap gap-2">
+          <a href="#quick-expense" className="flex min-h-11 items-center rounded-xl bg-white px-5 font-semibold ring-1 ring-line-strong hover:bg-soap-100">
+            Add expense
+          </a>
+          <Link href="/admin/new-order" className="flex min-h-11 items-center rounded-xl bg-soap px-5 font-semibold text-white hover:bg-brand-800">
+            New order
+          </Link>
+        </div>
       </div>
 
       <div className="grid gap-4 lg:grid-cols-2">

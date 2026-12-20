@@ -78,12 +78,16 @@ export function Problem({ text, id }: { text?: string; id?: string }) {
   );
 }
 
-/** The big number above a keypad; dark while it stands for the scale. */
-export function Readout({ name, value, unit, dark }: { name: string; value: string; unit?: string; dark?: boolean }) {
+/**
+ * The big number above a keypad; dark while it stands for the scale. With `onSelect` it is one of several the keypad
+ * can type into, and dark while it is the one.
+ */
+export function Readout({ name, value, unit, dark, onSelect }: { name: string; value: string; unit?: string; dark?: boolean; onSelect?: () => void }) {
+  const Box = onSelect ? 'button' : 'p';
   return (
-    <p
-      aria-live="polite"
-      className={`flex min-h-[76px] flex-wrap items-baseline justify-between gap-x-2.5 rounded-2xl border-2 border-navy px-4 py-2 ${dark ? 'bg-navy text-white' : 'bg-white'}`}
+    <Box
+      {...(onSelect ? { type: 'button' as const, onClick: onSelect, 'aria-pressed': !!dark } : { 'aria-live': 'polite' as const })}
+      className={`flex min-h-[76px] w-full flex-wrap items-baseline justify-between gap-x-2.5 rounded-2xl border-2 border-navy px-4 py-2 text-left ${onSelect ? `${ring} touch-manipulation` : ''} ${dark ? 'bg-navy text-white' : 'bg-white'}`}
     >
       <span className={`self-center text-[16px] font-bold ${dark ? 'text-on-navy-muted' : 'text-ink-muted'}`}>{name}</span>
       <span className="ml-auto font-display text-[44px] leading-[52px] font-bold whitespace-nowrap tabular-nums">
@@ -91,7 +95,7 @@ export function Readout({ name, value, unit, dark }: { name: string; value: stri
         {/* Rendered even without a unit: the small's baseline is part of the design's readout height. */}
         <small className={`ml-1.5 text-[22px] font-bold ${dark ? 'text-on-navy-muted' : 'text-ink-muted'}`}>{unit}</small>
       </span>
-    </p>
+    </Box>
   );
 }
 

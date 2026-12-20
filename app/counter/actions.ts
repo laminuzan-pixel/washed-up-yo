@@ -2,9 +2,11 @@
 // The counter's commands, run on the tablet's own copy so they work without internet (see tablet-client.tsx). The names
 // and inputs match the owner pages' server actions, so the shared screens take either.
 import type { CommandResult } from '@/domain/result';
+import { manilaDay } from '@/domain/time';
+import { expectedCash } from '@/modules/cash';
 import { searchCustomers } from '@/modules/customers';
 import type { ExpenseFields, ExpenseInput } from '@/modules/expenses';
-import type { EditOrderInput, PlaceOrderInput } from '@/modules/orders';
+import type { EditOrderInput, PlaceOrderInput, ReleaseInput } from '@/modules/orders';
 import type { PaymentInput } from '@/modules/payments';
 import { checkVoucherCode } from '@/modules/vouchers';
 import { runLocal, runOnline, tablet } from './tablet-client';
@@ -27,13 +29,19 @@ export async function checkVoucherAction(input: { code: string; customerId: stri
   return (await t.actor()) ? checkVoucherCode(t.db, { ...input, now: new Date() }) : { ok: false as const, reason: 'No one is clocked in' };
 }
 
+/** The cash the drawer should hold right now, from the tablet's copy; null when no one is clocked in. */
+export async function expectedCashAction() {
+  const t = await tablet();
+  return (await t.actor()) ? expectedCash(t.db, manilaDay(new Date())) : null;
+}
+
 export const placeOrderAction = (input: PlaceOrderInput) =>
   runLocal<{ orderId: string; number: string; customerName: string; total: number; change: number }>('placeOrder', input);
 export const advanceAction = (input: { orderId: string; from?: Status; idempotencyKey?: string }) => runLocal('advanceOrder', input) as Promise<OrderMove>;
 export const undoAction = (input: { orderId: string; to?: string; idempotencyKey?: string }) => runLocal('undoStatusChange', input) as Promise<OrderMove>;
 export const takePaymentAction = (input: PaymentInput) => runLocal('takePayment', input) as Promise<Paid>;
 export const releaseAction = (input: { orderId: string; idempotencyKey?: string }) => runLocal('releaseOrder', input) as Promise<CommandResult<{ orderId: string }>>;
-export const payAndReleaseAction = (input: PaymentInput) => runLocal('payAndRelease', input) as Promise<Paid>;
+export const payAndReleaseAction = (input: ReleaseInput) => runLocal('payAndRelease', input) as Promise<Paid>;
 export const recordExpenseAction = (input: ExpenseInput) => runLocal('recordExpense', input);
 export const closeCashAction = (input: { counted: number; idempotencyKey?: string }) =>
   runLocal<{ counted: number; expected: number; difference: number }>('closeCash', input);

@@ -88,11 +88,11 @@ describe('fixing a saved order', () => {
     const regular = (await listServices(shop.db)).find((s) => s.name === 'Regular')!;
     dataOf(await saveService(shop.ctx(shop.jake), { id: regular.id, name: 'Regular', unit: 'kg', rate: 4000, minimumCharge: 0, active: true }));
     const r = await editOrder(shop.ctx(shop.vangie), { orderId, lines: [{ serviceId: regular.id, quantity: 6 }], pickupOn: '2026-11-16', instructions: 'No fabcon' });
-    // 6 kg × ₱30 (not the new ₱40) = ₱180, + ₱11 fee = ₱191, less 10% of the whole order = ₱171.90.
-    expect(r).toMatchObject({ kind: 'success', title: 'WUY-00001 updated · ₱171.90' });
-    expect(await getOrder(shop.db, orderId)).toMatchObject({ services: 18000, discount: 1910, total: 17190, pickupOn: '2026-11-16', instructions: 'No fabcon' });
+    // 6 kg × ₱30 (not the new ₱40) = ₱180, + ₱11 fee = ₱191, less 10% of the whole order = ₱171.90, rounded up to ₱172.
+    expect(r).toMatchObject({ kind: 'success', title: 'WUY-00001 updated · ₱172.00' });
+    expect(await getOrder(shop.db, orderId)).toMatchObject({ services: 18010, roundUp: 10, discount: 1910, total: 17200, pickupOn: '2026-11-16', instructions: 'No fabcon' });
     const [h] = await listHistory(shop.db, { entity: 'order', entityId: orderId });
-    expect(h).toMatchObject({ before: { load: '5 kg Regular', amount: 14490 }, after: { load: '6 kg Regular', amount: 17190 } });
+    expect(h).toMatchObject({ before: { load: '5 kg Regular', amount: 14500 }, after: { load: '6 kg Regular', amount: 17200 } });
   });
 
   it('keeps the total at or above what was paid, and follows the closing rules', async () => {

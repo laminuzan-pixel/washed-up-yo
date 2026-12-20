@@ -1,0 +1,2 @@
+ALTER TABLE "payment" ADD COLUMN "held_by" text;--> statement-breakpoint
+ALTER TABLE "payment" ADD CONSTRAINT "payment_held_by_owner_id_fk" FOREIGN KEY ("held_by") REFERENCES "public"."owner"("id") ON DELETE no action ON UPDATE no action;

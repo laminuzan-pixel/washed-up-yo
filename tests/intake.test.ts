@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { addToTag, grouped, pressKey, quickCash } from '@/domain/intake';
+import { addToTag, grouped, paidText, pressKey, previewSplit, quickCash } from '@/domain/intake';
 
 describe('weigh-first new order', () => {
   it('takes keys only while the number stays valid', () => {
@@ -29,5 +29,28 @@ describe('weigh-first new order', () => {
     expect(quickCash(71900)).toEqual([80000, 100000]);
     expect(quickCash(50000)).toEqual([100000]);
     expect(quickCash(4400)).toEqual([10000, 50000]);
+  });
+
+  it('splits a payment: GCash first, cash for the rest, change only from the cash', () => {
+    // ₱235 order: ₱100 GCash, cash left empty = exactly the ₱135 rest.
+    expect(previewSplit('100', '', 23500)).toMatchObject({ gcash: 10000, gcashError: undefined, rest: 13500, cash: 13500, change: 0, left: 0 });
+    // ₱200 cash handed over for the ₱135 rest: ₱65 change.
+    expect(previewSplit('100', '200', 23500)).toMatchObject({ cash: 13500, change: 6500, left: 0 });
+    // Less cash than the rest: the difference stays due.
+    expect(previewSplit('100', '50', 23500)).toMatchObject({ cash: 5000, change: 0, left: 8500 });
+    // All of it by GCash leaves nothing for cash.
+    expect(previewSplit('235', '', 23500)).toMatchObject({ gcashError: undefined, rest: 0, cash: 0 });
+  });
+
+  it('refuses a split without GCash, with more GCash than the order, or with a bad cash amount', () => {
+    expect(previewSplit('', '', 23500).gcashError).toBe('Type the GCash amount.');
+    expect(previewSplit('0', '', 23500).gcashError).toBe('Type the GCash amount.');
+    expect(previewSplit('300', '', 23500).gcashError).toBe('GCash can be at most ₱235.00. Cash covers the rest.');
+    expect(previewSplit('100', '0', 23500).cashValid).toBe(false);
+  });
+
+  it('names every amount taken', () => {
+    expect(paidText([{ method: 'gcash', amount: 10000 }, { method: 'cash', amount: 13500 }])).toBe('₱100.00 GCash + ₱135.00 cash');
+    expect(paidText([{ method: 'cash', amount: 23500 }])).toBe('₱235.00 cash');
   });
 });

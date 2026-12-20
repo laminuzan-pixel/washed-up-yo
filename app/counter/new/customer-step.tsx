@@ -3,7 +3,6 @@
 import { useEffect, useState } from 'react';
 import { peso } from '@/domain/money';
 import type { CustomerSummary } from '@/modules/customers';
-import { searchCustomersAction } from '../actions';
 import { field, heading, input, label, Problem, ring } from './intake-ui';
 
 export type Picked = CustomerSummary | { id: null; name: string };
@@ -11,6 +10,7 @@ export type Picked = CustomerSummary | { id: null; name: string };
 const clean = (s: string) => s.trim().replace(/\s+/g, ' ');
 
 export function CustomerStep({
+  search,
   recent,
   query,
   onQuery,
@@ -20,6 +20,8 @@ export function CustomerStep({
   onPhone,
   error,
 }: {
+  /** The counter searches the tablet's copy; the dashboard, the shop's records. */
+  search: (query: string) => Promise<CustomerSummary[]>;
   recent: CustomerSummary[];
   query: string;
   onQuery: (query: string) => void;
@@ -37,7 +39,7 @@ export function CustomerStep({
     let stale = false;
     const t = setTimeout(
       () =>
-        searchCustomersAction(name)
+        search(name)
           .then((customers) => !stale && setFound({ for: name, customers }))
           .catch(() => !stale && setFound({ for: name, customers: [], failed: true })),
       250,
@@ -46,7 +48,7 @@ export function CustomerStep({
       stale = true;
       clearTimeout(t);
     };
-  }, [name]);
+  }, [name, search]);
 
   const answered = found.for === name;
   let shown = name ? found.customers : recent;

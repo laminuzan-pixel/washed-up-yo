@@ -1,19 +1,19 @@
 // Orders: placement and pricing, order lines (price snapshot), status moves, undo, release.
 import { and, asc, desc, eq, gt, gte, inArray, isNull, ne, or, sql } from 'drizzle-orm';
-import { customer, order, orderLine, orderStatusChange, payment, service, voucher, voucherUse } from '@/db/schema';
+import { customer, order, orderLine, owner, orderStatusChange, payment, service, voucher, voucherUse } from '@/db/schema';
 import type { Db, Tx } from '@/db/types';
 import { runWrite, type Ctx } from '@/db/write';
 import { peso } from '@/domain/money';
-import { describeLoad, orderNumber, paymentStatus, priceOrder, type LineInput, type OrderStatus } from '@/domain/pricing';
+import { describeLoad, orderNumber, paymentStatus, priceOrder, roundUpPeso, type LineInput, type OrderStatus } from '@/domain/pricing';
 import { actorRef, error, ownerOnly, success, warning } from '@/domain/result';
-import { daysBetween, manilaDay, startOfManilaDay } from '@/domain/time';
-import { checkEdit } from './cash';
+import { daysBetween, manilaDateTime, manilaDay, startOfManilaDay } from '@/domain/time';
+import { checkEdit, monthClosed } from './cash';
 import { getAddOnSettings } from './catalog';
 import { normalizeName } from './customers';
 import { recordChange } from './history';
 import { personNames } from './identity';
 import { balanceOf, changeText, checkOffered, lockOrder, methodLabel, paidOn, recordPayment, type Method, type OrderRow } from './payments';
-import { applyVoucher, recordVoucherUse, voucherDiscount } from './vouchers';
+import { applyVoucher, normalizeCode, recordVoucherUse, voucherDiscount } from './vouchers';
 
 export type PlaceOrderInput = {
   /** A returning customer's phone is saved only when none is on file. */
@@ -95,7 +95,9 @@ export async function placeOrder(ctx: Ctx, input: PlaceOrderInput) {
       discount = v.discount;
       voucherId = v.voucherId!;
     }
-    const total = priced.total - discount;
+    // Totals are whole pesos. The round-up rides on the services, so gross − discounts still equals the total.
+    const total = roundUpPeso(priced.total - discount);
+    const roundUp = total - (priced.total - discount);
     if (pay.method === 'split' && pay.gcash > total)
       return error(`GCash can be at most ${peso(total)}`, 'That’s the whole order. Cash covers the rest; change comes only from cash.', 'gcash');
 
@@ -106,7 +108,7 @@ export async function placeOrder(ctx: Ctx, input: PlaceOrderInput) {
         number: input.number,
         customerId,
         status: 'received',
-        services: priced.services,
+        services: priced.services + roundUp,
         discount,
         voucherId,
         addOnFee: priced.addOnFee,
@@ -138,13 +140,36 @@ export async function placeOrder(ctx: Ctx, input: PlaceOrderInput) {
   });
 }
 
+/**
+ * An owner's new order from the dashboard: online, on their own login (not a tablet session), with the shop picking
+ * the number and ids. What only the tablet's sync may set (its ids and number, a voucher already given) is ignored.
+ * Cash taken here, the cash part of a split too, is held by that owner.
+ */
+export async function placeOwnOrder(ctx: Ctx, input: PlaceOrderInput) {
+  const denied = ownerOnly(ctx.actor, 'record orders from the dashboard');
+  if (denied) return denied;
+  if (ctx.actor.kind === 'owner' && ctx.actor.deviceId) return error('Use the counter’s New order', 'On the shop tablet, orders are taken at the counter.');
+  const { customer, lines, pickupOn, instructions, payment, voucherCode, idempotencyKey } = input;
+  return placeOrder(ctx, { customer, lines, pickupOn, instructions, payment, voucherCode, idempotencyKey });
+}
+
 // ── Fixing a saved order ──────────────────────────────────────────────────
-export type EditOrderInput = { orderId: string; lines: LineInput[]; pickupOn: string | null; instructions: string; reason?: string; idempotencyKey?: string };
+export type EditOrderInput = {
+  orderId: string;
+  lines: LineInput[];
+  pickupOn: string | null;
+  instructions: string;
+  /** Owners only: a code sets or swaps the voucher, blank removes it. Left out (or the same code) keeps it. */
+  voucherCode?: string | null;
+  reason?: string;
+  idempotencyKey?: string;
+};
 
 /**
  * Fixes a saved order's load, pickup date or note, on the same rules as fixing a payment: staff their own orders
  * before that day's cash closing, owners any time (with a reason once it is closed). Services already on the order
  * keep the price agreed at drop-off; the voucher is worked out again; the total can't drop below what's been paid.
+ * Owners can also fix collected orders and set, swap or remove the voucher; the sales move with the new total.
  */
 export async function editOrder(ctx: Ctx, input: EditOrderInput) {
   for (const l of input.lines ?? [])
@@ -155,7 +180,8 @@ export async function editOrder(ctx: Ctx, input: EditOrderInput) {
     const o = /^[0-9a-f-]{36}$/.test(input.orderId ?? '') ? await lockOrder(tx, input.orderId) : undefined;
     if (!o || o.kind !== 'laundry') return error('That order wasn’t found');
     const no = orderNumber(o.number);
-    if (o.status === 'collected' || o.status === 'voided') return error(`${no} is ${label(o.status)}`, 'Only orders still in the shop can be fixed.');
+    if (o.status === 'voided' || (o.status === 'collected' && ctx.actor.kind !== 'owner'))
+      return error(`${no} is ${label(o.status)}`, o.status === 'voided' ? 'Voided orders stay as they are.' : 'Only orders still in the shop can be fixed. Ask an owner.');
     const denied = await checkEdit(tx, ctx, { createdBy: o.createdBy, day: o.businessDay }, input.reason);
     if (denied) return denied;
     if (pickupOn && pickupOn < o.businessDay) return error('The pickup date is before the drop-off', `${no} came in on ${o.businessDay}.`, 'pickupOn');
@@ -174,13 +200,32 @@ export async function editOrder(ctx: Ctx, input: EditOrderInput) {
     if (!priced.lines.length) return error('Add at least one service', 'To cancel the whole order, an owner voids it.', 'lines');
 
     let discount = 0;
-    // A corrected load below the voucher's minimum loses the voucher (its use is given back), so the fix can still be saved.
     const [v] = o.voucherId ? await tx.select().from(voucher).where(eq(voucher.id, o.voucherId)) : [];
-    const keepVoucher = !!v && priced.total >= v.minimumServices;
+    const wanted = input.voucherCode == null ? undefined : normalizeCode(input.voucherCode);
+    const swap = wanted !== undefined && wanted !== (v?.code ?? '');
+    if (swap && ctx.actor.kind !== 'owner') return error('Only an owner can change the voucher', undefined, 'voucher');
+    // A corrected load below the voucher's minimum loses the voucher (its use is given back), so the fix can still be saved.
+    const keepVoucher = !swap && !!v && priced.total >= v.minimumServices;
     if (v && keepVoucher) discount = voucherDiscount(v, priced.total);
-    const total = priced.total - discount;
+    // A new code is checked as on the day the order came in.
+    const added = swap && wanted ? await applyVoucher(tx, wanted, o.customerId, priced.total, o.createdAt) : null;
+    if (added && !added.ok) return error(added.reason, added.detail, 'voucher');
+    if (added?.ok) discount = added.discount;
+    const total = roundUpPeso(priced.total - discount);
+    const roundUp = total - (priced.total - discount);
     const paid = await paidOn(tx, o.id);
-    if (total < paid) return error(`${peso(paid)} has already been paid on ${no}`, `The new total, ${peso(total)}, can’t be less. Fix the payment first.`, 'lines');
+    if (total < paid && !added) return error(`${peso(paid)} has already been paid on ${no}`, `The new total, ${peso(total)}, can’t be less. Fix the payment first.`, 'lines');
+    // A voucher added to a paid order means the customer paid that much less: the latest payments come down to match,
+    // cash before GCash within one split (change only ever came from cash).
+    const cuts: { p: typeof payment.$inferSelect; to: number }[] = [];
+    for (const p of total < paid ? await tx.select().from(payment).where(and(eq(payment.orderId, o.id), eq(payment.isRefund, false))).orderBy(desc(payment.createdAt), sql`${payment.method} = 'cash' desc`) : []) {
+      const left = paid - total - cuts.reduce((n, c) => n + c.p.amount - c.to, 0);
+      if (left <= 0) break;
+      const denied = await checkEdit(tx, ctx, { createdBy: p.createdBy, day: p.businessDay }, input.reason);
+      if (denied) return { ...denied, field: 'reason' as const };
+      cuts.push({ p, to: p.amount - Math.min(left, p.amount) });
+    }
+    const newVoucher = added?.ok ? { id: added.voucherId!, code: added.code } : keepVoucher ? v : null;
 
     const instructions = input.instructions?.trim() || null;
     const changed = await recordChange(tx, ctx, {
@@ -188,17 +233,96 @@ export async function editOrder(ctx: Ctx, input: EditOrderInput) {
       entityId: o.id,
       reason: input.reason,
       before: { load: describeLoad(old), amount: o.total, voucher: v?.code ?? null, pickupOn: o.pickupOn, instructions: o.instructions },
-      after: { load: describeLoad(priced.lines), amount: total, voucher: keepVoucher ? v.code : null, pickupOn, instructions },
+      after: { load: describeLoad(priced.lines), amount: total, voucher: newVoucher?.code ?? null, pickupOn, instructions },
     });
     if (!changed) return success({ orderId: o.id }, 'Nothing changed');
     await tx.delete(orderLine).where(eq(orderLine.orderId, o.id));
     await tx.insert(orderLine).values(priced.lines.map((l) => ({ ...l, orderId: o.id })));
-    await tx.update(order).set({ services: priced.services, discount, addOnFee: priced.addOnFee, total, pickupOn, instructions, voucherId: keepVoucher ? o.voucherId : null }).where(eq(order.id, o.id));
+    await tx.update(order).set({ services: priced.services + roundUp, discount, addOnFee: priced.addOnFee, total, pickupOn, instructions, voucherId: newVoucher?.id ?? null }).where(eq(order.id, o.id));
     const use = and(eq(voucherUse.orderId, o.id), isNull(voucherUse.releasedAt));
     if (keepVoucher) await tx.update(voucherUse).set({ discount }).where(use);
     else if (v) await tx.update(voucherUse).set({ releasedAt: ctx.now }).where(use);
-    const dropped = v && !keepVoucher ? `${v.code} no longer applies (it needs a ${peso(v.minimumServices)} order), so it was removed. ` : '';
+    if (added?.ok) await recordVoucherUse(tx, ctx, { voucherId: added.voucherId!, orderId: o.id, customerId: o.customerId, discount });
+    for (const { p, to } of cuts) {
+      await recordChange(tx, ctx, { entity: 'payment', entityId: p.id, reason: input.reason, before: { amount: p.amount, method: p.method }, after: { amount: to, method: p.method } });
+      if (to) await tx.update(payment).set({ amount: to }).where(eq(payment.id, p.id));
+      else await tx.delete(payment).where(eq(payment.id, p.id));
+    }
+    if (cuts.length) return success({ orderId: o.id }, `${no} updated · ${peso(total)}`, `${newVoucher!.code} applied. The payment went down by ${peso(paid - total)} to match.`);
+    const dropped = v && !swap && !keepVoucher ? `${v.code} no longer applies (it needs a ${peso(v.minimumServices)} order), so it was removed. ` : '';
     return success({ orderId: o.id }, `${no} updated · ${peso(total)}`, dropped + (total > paid ? `${peso(total - paid)} still due.` : 'Fully paid.'));
+  });
+}
+
+// ── Fixing an order's dates (owners) ─────────────────────────────────────
+/** The move that made the order Ready now (an undone one doesn't count), and the release that made it Collected. */
+const datedMoves = <M extends { kind: string; to: string }>(status: string, moves: M[]) => ({
+  readyMove: status === 'ready' || status === 'collected' ? moves.findLast((m) => m.kind === 'advance' && m.to === 'ready') : undefined,
+  releaseMove: status === 'collected' ? moves.findLast((m) => m.kind === 'release') : undefined,
+});
+
+/** ISO date-times; leave one out to keep it. */
+export type OrderDatesInput = { orderId: string; dropOff?: string; ready?: string; collected?: string; reason: string; idempotencyKey?: string };
+
+/**
+ * Corrects when an order came in (its drop-off, which moves its sales), was moved to Ready (which moves its washed
+ * count) or was released. Owner only, with a reason, on any order that isn't voided. The dates stay in order and in
+ * the past, a date is only set once the order reached it, and closed months stay as they are. Payments keep their dates.
+ */
+export async function editOrderDates(ctx: Ctx, input: OrderDatesInput) {
+  const denied = ownerOnly(ctx.actor, 'fix an order’s dates');
+  if (denied) return denied;
+  if (!input.reason?.trim()) return error('Give a reason for the change', 'Dates move sales and the washed count, so every change is kept with its reason.', 'reason');
+  const asked: Partial<Record<'dropOff' | 'ready' | 'collected', Date>> = {};
+  for (const field of ['dropOff', 'ready', 'collected'] as const) {
+    const v = input[field];
+    if (!v) continue;
+    const at = new Date(v);
+    if (Number.isNaN(at.getTime())) return error('Pick a date and time', undefined, field);
+    if (at > ctx.now) return error('That’s in the future', 'Pick a time that has already passed.', field);
+    asked[field] = at;
+  }
+  return runWrite(ctx.db, input.idempotencyKey, async (tx) => {
+    const o = /^[0-9a-f-]{36}$/.test(input.orderId ?? '') ? await lockOrder(tx, input.orderId) : undefined;
+    if (!o || o.kind !== 'laundry') return error('That order wasn’t found');
+    const no = orderNumber(o.number);
+    if (o.status === 'voided') return error(`${no} is Voided`, 'A voided order’s dates stay as they are.');
+    const moves = await tx.select().from(orderStatusChange).where(eq(orderStatusChange.orderId, o.id)).orderBy(asc(orderStatusChange.id));
+    const { readyMove, releaseMove } = datedMoves(o.status, moves);
+    if (asked.ready && !readyMove) return error(`${no} isn’t Ready yet`, 'Move it to Ready first, then fix the time.', 'ready');
+    if (asked.collected && !releaseMove) return error(`${no} isn’t Collected yet`, 'Release it first, then fix the time.', 'collected');
+
+    const dropOff = asked.dropOff ?? o.createdAt;
+    const ready = asked.ready ?? readyMove?.createdAt;
+    const collected = asked.collected ?? releaseMove?.createdAt;
+    const timeOf = (m: (typeof moves)[number]) => (m.id === readyMove?.id ? ready! : m.id === releaseMove?.id ? collected! : m.createdAt);
+    const early = moves.find((m) => timeOf(m) < dropOff);
+    if (early) {
+      const field = early.id === readyMove?.id ? 'ready' : early.id === releaseMove?.id ? 'collected' : 'dropOff';
+      return error('A move can’t be before the drop-off', `${no} came in ${manilaDateTime(dropOff)} but was moved to ${label(early.to)} ${manilaDateTime(timeOf(early))}.`, field);
+    }
+    if (ready && collected && collected < ready) return error('Collected can’t be before Ready', `${no} was moved to Ready ${manilaDateTime(ready)}.`, asked.collected ? 'collected' : 'ready');
+
+    const dropMoved = dropOff.getTime() !== o.createdAt.getTime();
+    const locked =
+      (dropMoved ? await monthClosed(tx, o.businessDay) : null) ??
+      (await Promise.all(Object.entries(asked).map(([, at]) => monthClosed(tx, manilaDay(at))))).find(Boolean) ??
+      null;
+    if (locked) return locked;
+
+    const iso = (d: Date | null | undefined) => d?.toISOString() ?? null;
+    const changed = await recordChange(tx, ctx, {
+      entity: 'order',
+      entityId: o.id,
+      reason: input.reason,
+      before: { dropOff: iso(o.createdAt), readyAt: iso(readyMove?.createdAt), collectedAt: iso(releaseMove?.createdAt) },
+      after: { dropOff: iso(dropOff), readyAt: iso(ready), collectedAt: iso(collected) },
+    });
+    if (!changed) return success({ orderId: o.id }, 'Nothing changed');
+    await tx.update(order).set({ createdAt: dropOff, businessDay: manilaDay(dropOff), ...(releaseMove ? { collectedAt: collected } : {}) }).where(eq(order.id, o.id));
+    if (readyMove) await tx.update(orderStatusChange).set({ createdAt: ready! }).where(eq(orderStatusChange.id, readyMove.id));
+    if (releaseMove) await tx.update(orderStatusChange).set({ createdAt: collected! }).where(eq(orderStatusChange.id, releaseMove.id));
+    return success({ orderId: o.id }, `${no} dates updated`, 'Payments keep their own dates.');
   });
 }
 
@@ -298,8 +422,14 @@ export async function releaseOrder(ctx: Ctx, input: { orderId: string; idempoten
  * "Take ₱X and release": takes the payment and releases only if nothing is left due; otherwise the payment is
  * kept, the order stays Ready, and the warning says what's still due.
  */
-export async function payAndRelease(ctx: Ctx, input: { orderId: string; method: Method; offered?: number; idempotencyKey?: string }) {
-  if (input.method !== 'cash' && input.method !== 'gcash') return error('Choose Cash or GCash', undefined, 'method');
+/** Cash or GCash, or a split: `gcash` by GCash and the rest in cash (`offered` is the cash handed over). */
+export type ReleaseInput =
+  | { orderId: string; method: Method; offered?: number; idempotencyKey?: string }
+  | { orderId: string; method: 'split'; gcash: number; offered?: number; idempotencyKey?: string };
+
+export async function payAndRelease(ctx: Ctx, input: ReleaseInput) {
+  if (input.method !== 'cash' && input.method !== 'gcash' && input.method !== 'split') return error('Choose Cash, GCash or Split', undefined, 'method');
+  if (input.method === 'split' && !(Number.isInteger(input.gcash) && input.gcash > 0)) return error('Enter the GCash amount', 'It must be above ₱0.', 'gcash');
   const bad = checkOffered(input.offered);
   if (bad) return bad;
   return runWrite(ctx.db, input.idempotencyKey, async (tx) => {
@@ -309,12 +439,23 @@ export async function payAndRelease(ctx: Ctx, input: { orderId: string; method: 
     if (o.status !== 'ready') return error(`${no} isn’t Ready`, `It’s ${label(o.status)}. Only Ready orders can be released.`);
     const due = balanceOf(o, await paidOn(tx, o.id));
     if (due <= 0) return error(`Nothing is due on ${no}`, 'Use Release.');
-    const r = await recordPayment(tx, ctx, o, input.method, input.offered, due);
+    let r: { amount: number; change: number; due: number };
+    let taken: string;
+    if (input.method === 'split') {
+      if (input.gcash > due) return error(`GCash can be at most ${peso(due)}`, 'That’s all that’s due. Cash covers the rest; change comes only from cash.', 'gcash');
+      const g = await recordPayment(tx, ctx, o, 'gcash', input.gcash, due);
+      const c = g.due > 0 ? await recordPayment(tx, ctx, o, 'cash', input.offered, g.due) : { amount: 0, change: 0, due: 0 };
+      r = { amount: g.amount + c.amount, change: c.change, due: c.due };
+      taken = `${peso(g.amount)} GCash + ${peso(c.amount)} cash`;
+    } else {
+      r = await recordPayment(tx, ctx, o, input.method, input.offered, due);
+      taken = `${peso(r.amount)} ${methodLabel(input.method)}`;
+    }
     const data = { orderId: o.id, ...r, released: r.due === 0 };
-    if (r.due > 0)
-      return warning(data, `${peso(r.amount)} ${methodLabel(input.method)} received · not released`, `${peso(r.due)} still due on ${no}.` + changeText(r.change));
+    if (r.due > 0) return warning(data, `${taken} received · not released`, `${peso(r.due)} still due on ${no}.` + changeText(r.change));
     await recordStatus(tx, ctx, o, 'collected', 'release');
-    return success(data, `${peso(r.amount)} received · ${no} released to ${await customerName(tx, o)}`, 'Marked Collected.' + changeText(r.change), true);
+    const what = input.method === 'split' ? taken : peso(r.amount);
+    return success(data, `${what} received · ${no} released to ${await customerName(tx, o)}`, 'Marked Collected.' + changeText(r.change), true);
   });
 }
 
@@ -336,15 +477,17 @@ export async function voidOrder(ctx: Ctx, input: { orderId: string; reason: stri
     const reason = input.reason?.trim();
     if (!reason) return error('Give a reason for the void', 'Say why, so every void is explained.', 'reason');
 
+    // Cash an owner holds is refunded by that owner, not from the drawer.
     const byMethod = await tx
-      .select({ method: payment.method, paid: sql<number>`sum(${payment.amount})::int` })
+      .select({ method: payment.method, heldBy: payment.heldBy, holder: owner.name, paid: sql<number>`sum(${payment.amount})::int` })
       .from(payment)
+      .leftJoin(owner, eq(owner.id, payment.heldBy))
       .where(eq(payment.orderId, o.id))
-      .groupBy(payment.method)
-      .orderBy(asc(payment.method));
+      .groupBy(payment.method, payment.heldBy, owner.name)
+      .orderBy(asc(payment.method), asc(payment.heldBy));
     const refunds = byMethod.filter((m) => m.paid > 0);
     const paid = refunds.reduce((t, m) => t + m.paid, 0);
-    const token = `void:${o.id}:${refunds.map((m) => `${m.method}=${m.paid}`).join(',')}`;
+    const token = `void:${o.id}:${refunds.map((m) => `${m.method}${m.heldBy ? `@${m.heldBy}` : ''}=${m.paid}`).join(',')}`;
     // Every void is confirmed: with money taken the summary names the refund; without, it can't be undone either.
     if (input.confirmToken !== token)
       return {
@@ -352,7 +495,7 @@ export async function voidOrder(ctx: Ctx, input: { orderId: string; reason: stri
         title: paid > 0 ? `Void ${no} and refund ${peso(paid)}?` : `Void ${no}?`,
         detail:
           paid > 0
-            ? 'Refund: ' + refunds.map((m) => `${peso(m.paid)} ${m.method === 'cash' ? 'cash from the drawer' : 'GCash'}`).join(' + ') + '. The order is kept, marked Voided.'
+            ? 'Refund: ' + refunds.map((m) => `${peso(m.paid)} ${m.method === 'gcash' ? 'GCash' : m.heldBy ? `cash from ${m.holder}` : 'cash from the drawer'}`).join(' + ') + '. The order is kept, marked Voided.'
             : 'Nothing was paid. The order is kept, marked Voided, and can’t be moved again.',
         token,
       } as const;
@@ -360,7 +503,7 @@ export async function voidOrder(ctx: Ctx, input: { orderId: string; reason: stri
     const by = actorRef(ctx.actor);
     const businessDay = manilaDay(ctx.now);
     for (const m of refunds)
-      await tx.insert(payment).values({ orderId: o.id, method: m.method, amount: -m.paid, isRefund: true, businessDay, createdAt: ctx.now, createdBy: by });
+      await tx.insert(payment).values({ orderId: o.id, method: m.method, amount: -m.paid, isRefund: true, heldBy: m.heldBy, businessDay, createdAt: ctx.now, createdBy: by });
     await recordStatus(tx, ctx, o, 'voided', 'void');
     await tx.update(order).set({ voidReason: reason, voidedAt: ctx.now, voidedBy: by }).where(eq(order.id, o.id));
     const was = o.status.charAt(0).toUpperCase() + o.status.slice(1);
@@ -488,6 +631,7 @@ export async function getOrder(db: Db, orderId: string) {
     db.select({ id: service.id, name: service.name, unit: service.unit }).from(service).where(eq(service.active, true)).orderBy(asc(service.name)),
   ]);
   const owing = others.filter((x) => x.due > 0);
+  const { readyMove, releaseMove } = datedMoves(row.o.status, history);
   const serviceChoices = [...offered, ...lines.filter((l) => !offered.some((s) => s.id === l.serviceId)).map((l) => ({ id: l.serviceId, name: l.serviceName, unit: l.unit }))];
   return {
     serviceChoices,
@@ -502,6 +646,8 @@ export async function getOrder(db: Db, orderId: string) {
     customerId: c.id,
     customerPhone: c.phone,
     services: row.o.services,
+    /** What the total was rounded up by to reach a whole peso: services beyond the lines' own amounts. */
+    roundUp: lines.length ? Math.max(0, row.o.services - lines.reduce((t, l) => t + l.amount, 0)) : 0,
     discount: row.o.discount,
     addOnFee: row.o.addOnFee,
     kg: Math.round(lines.filter((l) => l.unit === 'kg').reduce((t, l) => t + l.quantity * 100, 0)) / 100,
@@ -510,6 +656,9 @@ export async function getOrder(db: Db, orderId: string) {
     takenBy: names.get(row.o.createdBy) ?? 'Unknown',
     createdBy: row.o.createdBy,
     lines,
+    /** The times "Fix dates" can change; null until the order gets there. */
+    readyAt: readyMove?.createdAt ?? null,
+    collectedAt: releaseMove?.createdAt ?? null,
     history: history.map((h) => ({ from: h.from, to: h.to, kind: h.kind, at: h.createdAt, by: names.get(h.createdBy) ?? 'Unknown' })),
     payments: payments.map((p) => ({ id: p.id, method: p.method, amount: p.amount, isRefund: p.isRefund, day: p.businessDay, createdBy: p.createdBy, at: p.createdAt, by: names.get(p.createdBy) ?? 'Unknown' })),
   };
