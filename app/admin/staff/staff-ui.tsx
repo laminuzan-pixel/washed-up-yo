@@ -72,7 +72,7 @@ export function StaffPage({
             )}
           </p>
         </div>
-        {actions && <div className={s.actions}>{actions}</div>}
+        {actions && <div className={`${s.actions} ${t.acts}`}>{actions}</div>}
       </div>
       <nav className={`${s.tabs} no-print`} aria-label="Staff pages">
         {TABS.map(([href, label]) => {

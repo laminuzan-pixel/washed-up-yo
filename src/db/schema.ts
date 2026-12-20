@@ -455,6 +455,23 @@ export const profitPayout = pgTable('profit_payout', {
   createdBy: createdBy().notNull(),
 });
 
+// ── Owner investments (a record only: no balance, profit or report reads it) ──
+export const ownerInvestment = pgTable(
+  'owner_investment',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    ownerId: text('owner_id').notNull().references(() => owner.id),
+    /** The day the money went in. */
+    day: date('day').notNull(),
+    amount: integer('amount').notNull(),
+    /** What it was for, e.g. "Initial investment" or "Second dryer". */
+    note: text('note').notNull(),
+    createdAt: createdAt(),
+    createdBy: createdBy().notNull(),
+  },
+  (t) => [index('owner_investment_day_idx').on(t.day)],
+);
+
 // ── Change history (append-only: the app has no update or delete path) ───
 export const changeHistory = pgTable(
   'change_history',

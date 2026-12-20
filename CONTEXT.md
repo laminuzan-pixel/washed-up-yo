@@ -138,6 +138,10 @@ A month whose profit allocation is approved. No payment or expense dated in it c
 Money paid to an owner from an approved profit allocation, recorded apart from owner balance repayments: from drawer cash, the shop GCash, or kept from shop money the owner already holds (which lowers what they owe the shop).
 _Avoid_: Dividend, withdrawal
 
+**Owner investment**:
+Money an owner put into the shop (starting capital, a machine, a renovation), kept on the Owners → Investment tab as a record only. It is not part of the owner balance, profit, payouts or reports; fixes and removals need a reason and go to the change history.
+_Avoid_: Capital contribution, owner loan
+
 **Change history**:
 The permanent record of every edit to a money record: who, when, why, and the before and after values.
 _Avoid_: Log, audit trail

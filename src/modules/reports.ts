@@ -303,11 +303,11 @@ export async function voucherReport(db: Db, r: Range) {
 export const missingOr = (db: Db, r: Range) => listExpenses(db, { ...r, missingOr: true });
 
 // ── Today (ticket 19) ─────────────────────────────────────────────────────
-/** The owners' day at a glance: customers, kilos in, sales, cash and GCash collected, who's on shift. */
+/** The owners' day at a glance: orders and kilos in, orders washed, cash and GCash collected, who's on shift. */
 export async function todayFigures(db: Db, now: Date) {
   const day = manilaDay(now);
   const r = { from: day, to: day };
-  const [os, kilos, money] = await Promise.all([ordersIn(db, r), kilosAndMix(db, r, 'day'), cashVsGcash(db, r, 'day')]);
+  const [os, kilos, money, washed] = await Promise.all([ordersIn(db, r), kilosAndMix(db, r, 'day'), cashVsGcash(db, r, 'day'), ordersWashed(db, r, 'day')]);
   const open = await db
     .select({ name: staff.name, staffId: staff.id, since: attendance.clockIn })
     .from(attendance)
@@ -325,6 +325,7 @@ export async function todayFigures(db: Db, now: Date) {
     orders: os.length,
     kg: kilos.rows[0]?.kg ?? 0,
     sales: sum(os, (o) => o.total),
+    washed: { orders: washed.orders, kg: washed.kg },
     cash: money[0]?.cash ?? 0,
     gcash: money[0]?.gcash ?? 0,
     onShift: open.map((o) => ({ name: o.name, since: o.since })),

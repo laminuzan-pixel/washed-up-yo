@@ -64,6 +64,13 @@
       "when": 1797656659035,
       "tag": "0008_payment_held_by",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1797747912402,
+      "tag": "0009_owner_investment",
+      "breakpoints": true
     }
   ]
 }

@@ -37,6 +37,7 @@ describe('Today brief', () => {
     expect(b.waiting.oldest?.number).toBe('WUY-00162');
     expect(b.unpaidDropOffs.map((c) => c.number)).toEqual(['WUY-00411']);
     expect(b.dueFromToday).toBe(24250);
+    expect(b.unpaidToday).toBe(1);
   });
 
   it('counts business days', () => {

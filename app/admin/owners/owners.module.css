@@ -1,4 +1,4 @@
-/* The Owners area (Balances, Profit), ported from the chosen canvas design (owners.css). Builds on money.module.css
+/* The Owners area (Balances, Profit, Investment), ported from the chosen canvas design (owners.css). Builds on money.module.css
    and staff.module.css. Phone first; the desktop layout starts at 1024px like the admin nav. */
 .cols { display: grid; gap: 16px; }
 .c1 { background: #1670d8; }
@@ -38,6 +38,15 @@
 .mAct > a { width: 100%; }
 .mAct > span { font-size: 14px; }
 
+/* Investment rows: what + amount, then owner · date + running total; a link that opens the fix form */
+.irow { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: 'what chg' 'who bal'; gap: 3px 8px; padding: 12px 4px; border-bottom: 1px solid #d3daee; align-items: center; font-size: 15px; color: inherit; text-decoration: none; }
+.irow:last-child { border-bottom: 0; }
+.irow:focus-visible { outline: none; box-shadow: var(--focus-ring); border-radius: 8px; }
+.iDay { display: none; }
+.iWho { grid-area: who; font-size: 13px; color: #4a4f80; white-space: nowrap; }
+.who2 { border: 0; margin: 0; padding: 0; display: grid; gap: 6px; min-width: 0; }
+.removeBtn { color: var(--danger); justify-self: center; }
+
 @media (min-width: 1024px) {
   .row, .theadB { grid-template-columns: 170px minmax(0, 1fr) 110px 140px 200px; grid-template-areas: 'kind what who chg bal'; gap: 12px; }
   .who { font-size: 15px; color: #11135c; }
@@ -52,5 +61,9 @@
   .mStatus { justify-self: start; }
   .mAct > a { width: auto; }
   .mAct { justify-self: end; }
-  .row:hover, .mrow:hover { background: #e6f1fe; }
+  .irow, .theadI { grid-template-columns: 110px minmax(0, 1fr) 120px 140px 160px; grid-template-areas: 'day what who chg bal'; gap: 12px; }
+  .iDay { display: block; grid-area: day; font-variant-numeric: tabular-nums; }
+  .iWho { font-size: 15px; color: #11135c; }
+  .iDayM, .iTotM { display: none; }
+  .row:hover, .mrow:hover, .irow:hover { background: #e6f1fe; }
 }

@@ -20,6 +20,7 @@ import { approveProfitAllocation, recordProfitPayout, runProfitAllocation } from
 import { takePayment } from '../src/modules/payments';
 import { approvePayroll, generatePayroll, giveAdvance, payPayroll } from '../src/modules/payroll';
 import { createSingleUseVoucher, saveVoucher } from '../src/modules/vouchers';
+import { seedInvestments } from './seed-investments';
 
 const db = getDb();
 const NOW = new Date();
@@ -325,6 +326,7 @@ while (events.length) {
   await e.run();
   if (++done % 100 === 0) console.log(`  ${done} steps… (${manilaDay(e.at)})`);
 }
+await seedInvestments(db);
 console.log(`Demo shop seeded: ${orderNo} orders from ${START} to ${TODAY}, ${done} steps, ${failures} refused.`);
 await (db as unknown as { $client?: { close?: () => Promise<void>; end?: () => Promise<void> } }).$client?.close?.();
 process.exit(0);

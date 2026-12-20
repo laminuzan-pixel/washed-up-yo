@@ -19,6 +19,7 @@ import { addShift, approveOvertime, approveOvertimes, correctAttendance } from '
 import { adjustAdvanceBalance, approvePayroll, generatePayroll, giveAdvance, payPayroll, updatePayrollLine } from '@/modules/payroll';
 import { approveProfitAllocation, recordProfitPayout, runProfitAllocation, setProfitShares } from '@/modules/owners';
 import { resolveSyncProblem } from '@/modules/sync';
+import { editInvestment, recordInvestment, removeInvestment, type InvestmentFields } from '@/modules/investments';
 
 export async function saveServiceAction(input: ServiceInput) {
   const r = await saveService(await requireOwner(), input);
@@ -270,5 +271,23 @@ export async function approveProfitAction(input: { allocationId: string }) {
 export async function profitPayoutAction(input: { allocationId: string; ownerId: string; amount: number; method: 'cash' | 'gcash' | 'held'; idempotencyKey?: string }) {
   const r = await recordProfitPayout(await requireOwner(), input);
   revalidatePath('/admin', 'layout');
+  return r;
+}
+
+export async function recordInvestmentAction(input: InvestmentFields & { idempotencyKey?: string }) {
+  const r = await recordInvestment(await requireOwner(), input);
+  revalidatePath('/admin/owners/investment');
+  return r;
+}
+
+export async function editInvestmentAction(input: InvestmentFields & { id: string; reason: string; idempotencyKey?: string }) {
+  const r = await editInvestment(await requireOwner(), input);
+  revalidatePath('/admin/owners/investment');
+  return r;
+}
+
+export async function removeInvestmentAction(input: { id: string; reason: string; idempotencyKey?: string }) {
+  const r = await removeInvestment(await requireOwner(), input);
+  revalidatePath('/admin/owners/investment');
   return r;
 }
