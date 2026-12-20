@@ -62,7 +62,9 @@
 .aHrs { grid-area: hrs; text-align: right; font-weight: 700; font-variant-numeric: tabular-nums; }
 .aFlags { grid-area: flags; }
 .aExtra { grid-area: extra; text-align: right; font-size: 14px; color: #4a4f80; font-variant-numeric: tabular-nums; }
-.aOt { grid-area: ot; }
+.aOt { grid-area: ot; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 18px; }
+/* Text links in a row are full-height tap targets, not just their letters. */
+.aOt > a, .aFix > a { display: inline-flex; align-items: center; min-height: 44px; }
 .aFix { grid-area: fix; justify-self: end; }
 .aFlags:empty, .aOt:empty, .aExtra:empty { display: none; }
 .live { color: #0f6e4c; font-weight: 700; }
@@ -111,12 +113,19 @@
 .vBal { grid-area: bal; text-align: right; font-size: 13px; font-weight: 600; color: #4a4f80; font-variant-numeric: tabular-nums; }
 .vBal::before { content: 'Balance '; }
 
+/* Below desktop the header's buttons fill each row evenly, with the period switch on a row of its own above them. */
+@media (max-width: 1023px) {
+  .acts { width: 100%; }
+  .acts > * { flex: 1 1 auto; }
+  .acts > .per { flex-basis: 100%; order: -1; justify-content: space-between; }
+}
+
 @media (min-width: 1024px) {
   .l { display: none; }
   .srow, .theadS { grid-template-columns: minmax(0, 1.4fr) 180px 120px minmax(0, 1fr) 130px 220px 60px; grid-template-areas: 'who sched rate allow owed now edit'; gap: 12px; }
   .srow:hover, .arow:hover, .prow:hover, .vrow:hover { background: #e6f1fe; }
 
-  .arow, .theadA { grid-template-columns: 210px 96px 120px 130px minmax(0, 1fr) 100px 190px 120px; grid-template-areas: 'who in out hrs flags extra ot fix'; gap: 12px; }
+  .arow, .theadA { grid-template-columns: 210px 96px 120px 130px minmax(0, 1fr) 100px 260px 120px; grid-template-areas: 'who in out hrs flags extra ot fix'; gap: 12px; }
   .aOut::before { content: none; }
   .aHrs { text-align: right; font-weight: 600; }
   .aFlags:empty, .aOt:empty, .aExtra:empty { display: block; }
