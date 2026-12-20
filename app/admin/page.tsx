@@ -118,7 +118,7 @@ export default async function TodayPage({ searchParams }: { searchParams: Promis
           </h2>
           <div className="grid gap-3.5">
             <div className="grid gap-1.5">
-              <p className="font-semibold text-ink-muted">Total collected</p>
+              <p className="font-semibold text-ink-muted">Collected today</p>
               <p className={bigNumber}>{peso(collected)}</p>
             </div>
             <div className="flex h-3.5 overflow-hidden rounded-full border-2 border-navy bg-sunken" role="img" aria-label={`Cash ${peso(t.cash)}, GCash ${peso(t.gcash)}`}>
@@ -161,8 +161,8 @@ export default async function TodayPage({ searchParams }: { searchParams: Promis
             </p>
           </div>
           <div className="mt-auto grid gap-3 sm:grid-cols-2">
-            <Pocket label="Cash in the drawer" value={peso(drawer.expected)} note="What the drawer should have now" />
-            <Pocket label="Shop GCash" value={peso(drawer.gcashTotal)} note="In the shop’s GCash account" />
+            <Pocket label="Total cash" value={peso(drawer.expected)} note={`In the drawer now, ${peso(t.cash)} of it came in today`} />
+            <Pocket label="Total GCash" value={peso(drawer.gcashTotal)} note={`In the shop’s GCash account, ${peso(t.gcash)} of it came in today`} />
           </div>
         </section>
 

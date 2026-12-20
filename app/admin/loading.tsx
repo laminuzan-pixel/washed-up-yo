@@ -36,7 +36,7 @@ export default function TodayLoading() {
           <h2 className={eyebrow}>Today so far</h2>
           <div className="grid gap-3.5">
             <div className="grid gap-1.5">
-              <p className="font-semibold text-ink-muted">Total collected</p>
+              <p className="font-semibold text-ink-muted">Collected today</p>
               <p className={bigNumber}>
                 <Bone w={8} />
               </p>
@@ -73,7 +73,7 @@ export default function TodayLoading() {
             </p>
           </div>
           <div className="mt-auto grid gap-3 sm:grid-cols-2">
-            {['Cash in the drawer', 'Shop GCash'].map((label) => (
+            {['Total cash', 'Total GCash'].map((label) => (
               <p key={label} className="grid gap-1 rounded-2xl bg-navy-hover px-4 py-4 text-sm text-on-navy-muted">
                 {label}
                 <b className="font-display text-2xl leading-7">
